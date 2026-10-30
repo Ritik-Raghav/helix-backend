@@ -15,6 +15,11 @@ const schema = z.object({
     message: "OTP verification is not implemented yet; keep CONTACT_VERIFICATION_ENABLED=false",
   }),
   SIGN_UP_RATE_LIMIT_PER_HOUR: z.coerce.number().int().positive().default(10),
+  DATA_ENCRYPTION_KEY: z
+    .string()
+    .refine((value) => Buffer.from(value, "base64").length === 32, {
+      message: "must be 32 random bytes, base64-encoded (openssl rand -base64 32)",
+    }),
 });
 
 const parsed = schema.safeParse(process.env);

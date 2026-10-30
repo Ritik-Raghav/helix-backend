@@ -1,10 +1,12 @@
 import "dotenv/config";
 import { PrismaClient } from "@prisma/client";
 import * as consentsV2_1 from "./seed/consents/v2.1.js";
+import * as questionnaireV0_1 from "./seed/questionnaire/v0.1.js";
 
 const prisma = new PrismaClient();
 
 const CONSENT_VERSIONS = [consentsV2_1];
+const QUESTIONNAIRE_VERSIONS = [questionnaireV0_1];
 
 const FIELDS = ["title", "summary", "body", "required", "sortOrder"];
 
@@ -33,8 +35,34 @@ async function seedConsents() {
   }
 }
 
+function canonical(value) {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (value && typeof value === "object") {
+    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, canonical(value[key])]));
+  }
+  return value;
+}
+
+async function seedQuestionnaireTemplates() {
+  for (const { version, publishedAt, definition } of QUESTIONNAIRE_VERSIONS) {
+    const existing = await prisma.questionnaireTemplate.findUnique({ where: { version } });
+
+    if (!existing) {
+      await prisma.questionnaireTemplate.create({ data: { version, publishedAt, definition } });
+      console.log(`  + questionnaire template ${version}`);
+    } else if (JSON.stringify(canonical(existing.definition)) !== JSON.stringify(canonical(definition))) {
+      throw new Error(
+        `Questionnaire template ${version} differs from the database. ` +
+          "Published templates are immutable: publish a new version instead.",
+      );
+    }
+    console.log(`Questionnaire template v${version}: up to date`);
+  }
+}
+
 try {
   await seedConsents();
+  await seedQuestionnaireTemplates();
 } finally {
   await prisma.$disconnect();
 }

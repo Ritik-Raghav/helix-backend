@@ -35,6 +35,7 @@ model Questionnaire {
   templateId              String              @db.Uuid
   status                  QuestionnaireStatus @default(NOT_STARTED)
   currentSection          Int                 @default(1) /// 1–10
+  completedSections       String[]            @default([]) /// section ids the guest finished, e.g. "about-you"
   progressPercent         Int                 @default(0)
   answersEnc              Bytes? /// working copy (encrypted JSON)
   lastSavedAt             DateTime?
