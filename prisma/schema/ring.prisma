@@ -1,0 +1,160 @@
+// =============================================================================
+// RING: monitoring ring device, vendor connection, synced metrics, baseline
+// Screens: G09, G19–G21, G44, G47 · Rules: BR-11 (no automated clinical alerts),
+// BR-17 (disconnecting keeps history)
+// =============================================================================
+
+enum RingVendor {
+  OURA
+  ULTRAHUMAN
+  RINGCONN
+  OTHER
+
+  @@schema("ring")
+}
+
+enum RingDeviceStatus {
+  ORDERED
+  DELIVERED
+  ACTIVE
+  RETURNED
+  REPLACED
+  LOST
+
+  @@schema("ring")
+}
+
+/// PRD §12.5
+enum RingConnectionStatus {
+  NOT_CONNECTED
+  AUTHORISING
+  SYNCING
+  CONNECTED
+  PERMISSION_DENIED
+  DISCONNECTED
+  ERROR
+
+  @@schema("ring")
+}
+
+enum SyncRunStatus {
+  RUNNING
+  SUCCEEDED
+  PARTIAL
+  FAILED
+
+  @@schema("ring")
+}
+
+/// PRD §10.2. Core first, optional where the vendor API supports them.
+enum RingMetric {
+  SLEEP_DURATION
+  SLEEP_SCORE
+  STEPS
+  ACTIVE_MINUTES
+  RESTING_HEART_RATE
+  HRV
+  READINESS
+  TEMPERATURE_DEVIATION
+  RESPIRATORY_RATE
+  SPO2
+
+  @@schema("ring")
+}
+
+/// The physical ring, created from the ring Order on delivery.
+model RingDevice {
+  id             String           @id @default(uuid(7)) @db.Uuid
+  guestId        String           @db.Uuid
+  orderId        String?          @unique @db.Uuid
+  vendor         RingVendor
+  model          String?
+  size           Int
+  serialNumber   String?
+  status         RingDeviceStatus @default(ORDERED)
+  batteryPercent Int?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  guest       Guest            @relation(fields: [guestId], references: [id])
+  order       Order?           @relation(fields: [orderId], references: [id])
+  connections RingConnection[]
+
+  @@index([guestId])
+  @@schema("ring")
+}
+
+/// OAuth link to the vendor account (G20). Tokens are encrypted.
+model RingConnection {
+  id              String               @id @default(uuid(7)) @db.Uuid
+  guestId         String               @db.Uuid
+  deviceId        String?              @db.Uuid
+  vendor          RingVendor
+  status          RingConnectionStatus @default(NOT_CONNECTED)
+  externalUserId  String?
+  scopes          RingMetric[] /// metrics the guest chose to share
+  accessTokenEnc  Bytes?
+  refreshTokenEnc Bytes?
+  tokenExpiresAt  DateTime?
+  connectedAt     DateTime?
+  lastSyncAt      DateTime? /// freshness: >24h "may be out of date", >72h notify
+  lastError       String?
+  disconnectedAt  DateTime?
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+
+  guest    Guest         @relation(fields: [guestId], references: [id])
+  device   RingDevice?   @relation(fields: [deviceId], references: [id])
+  syncRuns RingSyncRun[]
+
+  @@index([guestId, status])
+  @@schema("ring")
+}
+
+/// One sync job run (every ≤ 6 h, plus webhooks).
+model RingSyncRun {
+  id              String        @id @default(uuid(7)) @db.Uuid
+  connectionId    String        @db.Uuid
+  status          SyncRunStatus @default(RUNNING)
+  startedAt       DateTime      @default(now())
+  finishedAt      DateTime?
+  recordsUpserted Int           @default(0)
+  error           String?
+
+  connection RingConnection @relation(fields: [connectionId], references: [id])
+
+  @@index([connectionId, startedAt(sort: Desc)])
+  @@schema("ring")
+}
+
+/// Daily rollup per metric. Kept after disconnect (BR-17).
+model RingDailyMetric {
+  guestId  String     @db.Uuid
+  metric   RingMetric
+  date     DateTime   @db.Date
+  valueNum Decimal    @db.Decimal(12, 3)
+  unit     String /// e.g. "min", "steps", "bpm", "ms", "°C"
+  source   RingVendor
+  syncedAt DateTime   @default(now())
+
+  guest Guest @relation(fields: [guestId], references: [id])
+
+  @@id([guestId, metric, date])
+  @@schema("ring")
+}
+
+/// Rolling 28-day personal baseline (median and usual range) per metric (G21).
+model RingBaseline {
+  guestId    String     @db.Uuid
+  metric     RingMetric
+  windowDays Int        @default(28)
+  median     Decimal    @db.Decimal(12, 3)
+  low        Decimal    @db.Decimal(12, 3)
+  high       Decimal    @db.Decimal(12, 3)
+  computedAt DateTime   @default(now())
+
+  guest Guest @relation(fields: [guestId], references: [id])
+
+  @@id([guestId, metric])
+  @@schema("ring")
+}

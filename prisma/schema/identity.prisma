@@ -1,0 +1,348 @@
+// =============================================================================
+// IDENTITY: guests, staff, authentication, route, account requests
+// Screens: G01–G04, G29, G47
+// =============================================================================
+
+enum GuestRoute {
+  VOYAGE
+  NON_VOYAGE
+
+  @@schema("identity")
+}
+
+/// PRD §12.13
+enum RouteStatus {
+  SELECTED
+  CONFIRMED
+  CHANGE_REQUESTED
+  CHANGE_PENDING_APPROVAL
+  CHANGED
+  CHANGE_DECLINED
+
+  @@schema("identity")
+}
+
+/// Onboarding steps G03–G11 (matches the frontend stepper), plus COMPLETE.
+enum OnboardingStep {
+  ACCOUNT
+  ROUTE
+  CONSENT
+  ASSESSMENT
+  DIAGNOSTICS
+  PAYMENT
+  COMPLETE
+
+  @@schema("identity")
+}
+
+enum GuestStatus {
+  PENDING_VERIFICATION
+  ACTIVE
+  LOCKED
+  CLOSURE_PENDING
+  CLOSED
+
+  @@schema("identity")
+}
+
+enum AddressType {
+  HOME
+  DELIVERY
+  COLLECTION
+  BILLING
+
+  @@schema("identity")
+}
+
+enum ContactChannel {
+  EMAIL
+  PHONE
+
+  @@schema("identity")
+}
+
+enum OtpPurpose {
+  SIGN_UP_VERIFICATION
+  SIGN_IN
+  CONTACT_CHANGE
+
+  @@schema("identity")
+}
+
+enum StaffRole {
+  ADMIN
+  CLINICIAN // Medical Doctor (Cellular Advantage™)
+  PRACTITIONER // Ayurvedic Practitioner (Sacred Vitality™)
+  OPS
+  SUPPORT
+  VOYAGE_OPS
+
+  @@schema("identity")
+}
+
+enum RequestStatus {
+  REQUESTED
+  PENDING_APPROVAL
+  APPROVED
+  DECLINED
+  COMPLETED
+  CANCELLED
+
+  @@schema("identity")
+}
+
+enum AccountRequestType {
+  DATA_EXPORT
+  ACCOUNT_CLOSURE
+
+  @@schema("identity")
+}
+
+/// A HELIX guest (patient). The central entity: almost everything hangs off it.
+model Guest {
+  id                     String           @id @default(uuid(7)) @db.Uuid
+  email                  String           @unique /// stored lower-cased and trimmed
+  phoneE164              String /// e.g. +447700900142
+  fullName               String           @db.VarChar(120)
+  dateOfBirth            DateTime         @db.Date
+  countryCode            String           @db.Char(2) /// ISO 3166-1 alpha-2; drives prescribing rules
+  timezone               String           @default("Europe/London")
+  locale                 String           @default("en-GB")
+  passwordHash           String /// argon2id
+  mfaEnabled             Boolean          @default(false)
+  status                 GuestStatus      @default(PENDING_VERIFICATION)
+  route                  GuestRoute? /// null until chosen on G04; a flag, not a medical decision (BR-10)
+  routeStatus            RouteStatus?
+  onboardingStep         OnboardingStep   @default(ACCOUNT)
+  onboardingCompleted    OnboardingStep[] /// steps finished so far (drives the stepper)
+  emailVerifiedAt        DateTime?
+  phoneVerifiedAt        DateTime?
+  eligibilityConfirmedAt DateTime? /// all three G03 eligibility confirmations
+  failedLoginCount       Int              @default(0)
+  lockedUntil            DateTime?
+  createdAt              DateTime         @default(now())
+  updatedAt              DateTime         @updatedAt
+  deletedAt              DateTime? /// soft delete only; records retained by law
+
+  // identity
+  addresses           Address[]
+  sessions            Session[]
+  passkeys            Passkey[]
+  otpChallenges       OtpChallenge[]
+  passwordResetTokens PasswordResetToken[]
+  routeChangeRequests RouteChangeRequest[]
+  accountRequests     AccountRequest[]
+  // consent & assessment
+  consentRecords      ConsentRecord[]
+  questionnaire       Questionnaire?
+  documents           Document[]
+  // diagnostics & care
+  orders              Order[]
+  appointments        Appointment[]
+  reports             Report[]
+  reviews             Review[]
+  outcomes            Outcome[]
+  programmes          Programme[]
+  consultations       Consultation[]
+  plan                Plan?
+  prescriptions       Prescription[]
+  formulations        Formulation[]
+  // voyage
+  voyages             VoyageGuest[]
+  blueprint           Blueprint?
+  // ring
+  ringDevices         RingDevice[]
+  ringConnections     RingConnection[]
+  ringDailyMetrics    RingDailyMetric[]
+  ringBaselines       RingBaseline[]
+  // billing
+  subscriptions       Subscription[]
+  paymentMethods      PaymentMethod[]
+  payments            Payment[]
+  invoices            Invoice[]
+  // comms
+  threads             MessageThread[]
+  messages            Message[]
+  notifications       Notification[]
+  notificationPrefs   NotificationPreference[]
+  pushSubscriptions   PushSubscription[]
+  // NOTE: no relations to clinical_drafts on purpose. Guest-facing queries
+  // cannot `include` drafts by accident (BR-04).
+
+  @@index([status])
+  @@index([route, routeStatus])
+  @@schema("identity")
+}
+
+model Address {
+  id          String      @id @default(uuid(7)) @db.Uuid
+  guestId     String      @db.Uuid
+  type        AddressType
+  label       String? /// e.g. "Home", "London flat"
+  line1       String
+  line2       String?
+  city        String
+  region      String?
+  postcode    String
+  countryCode String      @db.Char(2)
+  accessNotes String? /// e.g. "Ring buzzer, 3rd floor" (G17)
+  isDefault   Boolean     @default(false)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  guest Guest @relation(fields: [guestId], references: [id])
+
+  ordersShippedHere Order[]
+
+  @@index([guestId, type])
+  @@schema("identity")
+}
+
+/// Server-side session referenced by the httpOnly `helix_session` cookie.
+/// (May move to Redis later; the shape stays the same.)
+model Session {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  guestId      String    @db.Uuid
+  tokenHash    String    @unique /// sha256 of the cookie value, never the raw token
+  verifiedOnly Boolean   @default(false) /// true = may only call verification endpoints (post sign-up)
+  userAgent    String?
+  ipAddress    String?
+  createdAt    DateTime  @default(now())
+  lastSeenAt   DateTime  @default(now())
+  expiresAt    DateTime
+  revokedAt    DateTime?
+
+  guest Guest @relation(fields: [guestId], references: [id], onDelete: Cascade)
+
+  @@index([guestId])
+  @@schema("identity")
+}
+
+/// WebAuthn credential (G02 "Sign in with passkey").
+model Passkey {
+  id           String    @id @default(uuid(7)) @db.Uuid
+  guestId      String    @db.Uuid
+  credentialId String    @unique
+  publicKey    Bytes
+  counter      BigInt    @default(0)
+  transports   String[]
+  deviceName   String?
+  createdAt    DateTime  @default(now())
+  lastUsedAt   DateTime?
+
+  guest Guest @relation(fields: [guestId], references: [id], onDelete: Cascade)
+
+  @@index([guestId])
+  @@schema("identity")
+}
+
+/// One-time codes sent by email or SMS (G03 verification, G02 email code).
+model OtpChallenge {
+  id         String         @id @default(uuid(7)) @db.Uuid
+  guestId    String         @db.Uuid
+  purpose    OtpPurpose
+  channel    ContactChannel
+  codeHash   String /// sha256(code + pepper)
+  attempts   Int            @default(0) /// invalidated after 5
+  expiresAt  DateTime /// created + 10 minutes
+  consumedAt DateTime?
+  createdAt  DateTime       @default(now())
+
+  guest Guest @relation(fields: [guestId], references: [id], onDelete: Cascade)
+
+  @@index([guestId, purpose, channel])
+  @@schema("identity")
+}
+
+model PasswordResetToken {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  guestId    String    @db.Uuid
+  tokenHash  String    @unique
+  expiresAt  DateTime /// created + 30 minutes
+  consumedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  guest Guest @relation(fields: [guestId], references: [id], onDelete: Cascade)
+
+  @@index([guestId])
+  @@schema("identity")
+}
+
+/// HELIX staff: clinicians, practitioners, operations, support (admin console).
+model StaffUser {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  email       String    @unique
+  fullName    String
+  role        StaffRole
+  title       String? /// guest-facing, e.g. "Medical Doctor", "Vaidya"
+  photoUrl    String?
+  mfaRequired Boolean   @default(true)
+  active      Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  verifiedValues        StructuredValue[]           @relation("ValueVerifiedBy")
+  valueCorrections      StructuredValueCorrection[]
+  reviews               Review[]
+  responsibleProgrammes Programme[]
+  consultations         Consultation[]
+  approvedPlanVersions  PlanVersion[]
+  prescriptions         Prescription[]
+  formulations          Formulation[]
+  blueprintApprovals    BlueprintApproval[]
+  releasedBlueprints    Blueprint[]
+  appointmentChanges    AppointmentChange[]
+  assignedThreads       MessageThread[]
+  sentMessages          Message[]
+  routeDecisions        RouteChangeRequest[]
+
+  @@schema("identity")
+}
+
+/// G29: confirm/change route. Approval adjusts billing and appointments in one
+/// transaction; reports, ring history, questionnaire and programmes are kept (BR-10).
+model RouteChangeRequest {
+  id          String        @id @default(uuid(7)) @db.Uuid
+  guestId     String        @db.Uuid
+  fromRoute   GuestRoute
+  toRoute     GuestRoute
+  reason      String?
+  status      RequestStatus @default(REQUESTED)
+  decidedById String?       @db.Uuid
+  decidedAt   DateTime?
+  createdAt   DateTime      @default(now())
+
+  guest     Guest      @relation(fields: [guestId], references: [id])
+  decidedBy StaffUser? @relation(fields: [decidedById], references: [id])
+
+  @@index([guestId, status])
+  @@schema("identity")
+}
+
+/// G47: data export and account-closure requests (closure explains retention, BR-22).
+model AccountRequest {
+  id          String             @id @default(uuid(7)) @db.Uuid
+  guestId     String             @db.Uuid
+  type        AccountRequestType
+  status      RequestStatus      @default(REQUESTED)
+  documentId  String?            @db.Uuid /// export archive, when ready
+  requestedAt DateTime           @default(now())
+  completedAt DateTime?
+
+  guest    Guest     @relation(fields: [guestId], references: [id])
+  document Document? @relation(fields: [documentId], references: [id])
+
+  @@index([guestId, type])
+  @@schema("identity")
+}
+
+/// G03 "country not supported" → offer a waitlist.
+model WaitlistEntry {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  email       String
+  countryCode String   @db.Char(2)
+  createdAt   DateTime @default(now())
+
+  @@unique([email, countryCode])
+  @@schema("identity")
+}

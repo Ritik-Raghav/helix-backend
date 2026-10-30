@@ -1,0 +1,201 @@
+// =============================================================================
+// ORDERS: everything that is fulfilled and tracked (tracking only, never "buy")
+// Screens: G07–G10, G12, G15–G19, G34, G35, G44 · Rules: BR-01, BR-05, BR-06
+// =============================================================================
+
+enum OrderType {
+  BLOOD_TEST
+  SCAN
+  RING
+  RING_SIZING_KIT
+  REPEAT_BLOOD_TEST
+  REPEAT_SCAN
+  MEDICATION
+  FORMULATION
+
+  @@schema("care")
+}
+
+/// Union of every order state machine (PRD §12). Valid transitions per `type`
+/// live in code (`state-machines/*.ts`); `transition()` is the only writer.
+///   Blood (§12.1):       DRAFT → ORDERED → KIT_DISPATCHED → KIT_DELIVERED → COLLECTION_BOOKED
+///                        → SAMPLE_COLLECTED → LAB_RECEIVED → ANALYSING → RESULT_RECEIVED
+///   Scan (§12.3):        DRAFT → REQUESTED → APPOINTMENT_BOOKED → CONFIRMED → SCAN_COMPLETED → REPORT_RECEIVED
+///   Ring (§12.4):        DRAFT → DETAILS_REQUIRED → PROCESSING → DISPATCHED → DELIVERED → CONNECTED | RETURNED | REPLACEMENT
+///   Medication (§12.10): PRESCRIPTION_READY → PAYMENT_DUE → PROCESSING → DISPATCHED → DELIVERED → REVIEW_DUE | DECLINED
+///   Formulation (§12.11): APPROVED → PAYMENT_DUE → PREPARING → DISPATCHED → DELIVERED | ON_HOLD
+///   Any: ACTION_REQUIRED, CANCELLED
+enum OrderStatus {
+  DRAFT // created at G07–G09, sent to providers only after payment
+  ORDERED
+  KIT_DISPATCHED
+  KIT_DELIVERED
+  COLLECTION_BOOKED
+  SAMPLE_COLLECTED
+  LAB_RECEIVED
+  ANALYSING
+  RESULT_RECEIVED
+  REQUESTED
+  APPOINTMENT_BOOKED
+  CONFIRMED
+  SCAN_COMPLETED
+  REPORT_RECEIVED
+  DETAILS_REQUIRED
+  PROCESSING
+  DISPATCHED
+  DELIVERED
+  CONNECTED
+  RETURNED
+  REPLACEMENT
+  PRESCRIPTION_READY
+  APPROVED
+  PAYMENT_DUE
+  PREPARING
+  ON_HOLD
+  REVIEW_DUE
+  DECLINED
+  ACTION_REQUIRED
+  CANCELLED
+
+  @@schema("care")
+}
+
+enum TimeSlot {
+  MORNING // 07–10
+  MIDDAY // 10–13
+  AFTERNOON // 13–16
+
+  @@schema("care")
+}
+
+enum ShipmentStatus {
+  PENDING
+  DISPATCHED
+  IN_TRANSIT
+  DELIVERED
+  FAILED
+  RETURNED
+
+  @@schema("care")
+}
+
+/// Base record for every fulfilled item. Type-specific data lives in the
+/// 1-to-1 detail tables below; payment (if chargeable) lives in billing.Payment.
+model Order {
+  id            String      @id @default(uuid(7)) @db.Uuid
+  guestId       String      @db.Uuid
+  type          OrderType
+  status        OrderStatus @default(DRAFT)
+  providerId    String?     @db.Uuid
+  addressId     String?     @db.Uuid /// collection or delivery address
+  referenceCode String      @unique /// guest-facing, e.g. HLX-BT-20431
+  externalRef   String? /// provider's own reference
+  title         String /// e.g. "Standard Complete Blood Profile"
+  included      Boolean     @default(true) /// "Included in your package" (BR-01)
+  priceMinor    Int? /// only when chargeable (medication, formulations)
+  currency      String?     @db.Char(3)
+  orderedAt     DateTime? /// set when sent to the provider (after payment)
+  completedAt   DateTime?
+  cancelledAt   DateTime?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+
+  guest    Guest     @relation(fields: [guestId], references: [id])
+  provider Provider? @relation("OrderProvider", fields: [providerId], references: [id])
+  address  Address?  @relation(fields: [addressId], references: [id])
+
+  statusEvents     OrderStatusEvent[]
+  bloodTestDetails BloodTestDetails?
+  scanDetails      ScanDetails?
+  ringDetails      RingOrderDetails?
+  shipments        Shipment[]
+  appointments     Appointment[]
+  reports          Report[]
+  payments         Payment[]
+  prescription     Prescription?
+  formulation      Formulation?
+  ringDevice       RingDevice?
+
+  @@index([guestId, status])
+  @@index([guestId, type])
+  @@schema("care")
+}
+
+/// Append-only status timeline (G16–G19 timelines, audit).
+model OrderStatusEvent {
+  id         String       @id @default(uuid(7)) @db.Uuid
+  orderId    String       @db.Uuid
+  fromStatus OrderStatus?
+  toStatus   OrderStatus
+  source     ActorType
+  note       String?
+  occurredAt DateTime     @default(now())
+
+  order Order @relation(fields: [orderId], references: [id])
+
+  @@index([orderId, occurredAt])
+  @@schema("care")
+}
+
+/// G07: blood test request and home-collection preferences.
+model BloodTestDetails {
+  orderId           String    @id @db.Uuid
+  panelName         String /// e.g. "Standard Complete Blood Profile"
+  biomarkers        String[] /// included panels (Q-11)
+  preferredFrom     DateTime? @db.Date
+  preferredTo       DateTime? @db.Date
+  preferredTimeSlot TimeSlot?
+  fastingHours      Int? /// preparation (G16)
+  kitReceivedAt     DateTime? /// guest "Confirm kit receipt"
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@schema("care")
+}
+
+/// G08: scan request; the chosen clinic is Order.provider.
+model ScanDetails {
+  orderId       String    @id @db.Uuid
+  scanName      String /// e.g. "Pre-Voyage Scan" (Q-12)
+  scanTypes     String[] /// e.g. DEXA, ultrasound, cardiovascular
+  preferredFrom DateTime? @db.Date
+  preferredTo   DateTime? @db.Date
+  preparation   Json? /// what to wear, eating, medication, bring
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@schema("care")
+}
+
+/// G09 / G19: ring size and sizing-kit choice. Size can change until dispatched.
+model RingOrderDetails {
+  orderId            String  @id @db.Uuid
+  size               Int? /// 6–13 (vendor list, Q-13); null while a sizing kit is pending
+  sizingKitRequested Boolean @default(false)
+  vendor             String /// e.g. "OURA"
+  replacesOrderId    String? @db.Uuid /// replacement ring
+
+  order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@schema("care")
+}
+
+/// Courier shipment for kits, rings, medication and formulations.
+model Shipment {
+  id             String         @id @default(uuid(7)) @db.Uuid
+  orderId        String         @db.Uuid
+  courier        String /// e.g. "DHL"
+  trackingNumber String?
+  trackingUrl    String?
+  status         ShipmentStatus @default(PENDING)
+  dispatchedAt   DateTime?
+  expectedAt     DateTime?
+  deliveredAt    DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  order Order @relation(fields: [orderId], references: [id])
+
+  @@index([orderId])
+  @@schema("care")
+}

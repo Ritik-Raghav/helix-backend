@@ -1,0 +1,158 @@
+// =============================================================================
+// COMMS: secure messages, notifications, delivery and preferences
+// Screens: G46, G47 · Rules: R-NOTIF-1 (no clinical content outside the app),
+// R-NOTIF-2 (safety-critical notifications cannot be turned off)
+// =============================================================================
+
+enum ThreadTopic {
+  CARE_TEAM
+  MEDICAL_DOCTOR
+  AYURVEDIC_PRACTITIONER
+  VOYAGE_SUPPORT
+  BILLING
+  GENERAL
+
+  @@schema("comms")
+}
+
+enum NotificationCategory {
+  ACCOUNT
+  APPOINTMENTS
+  ORDERS
+  RESULTS
+  FINDINGS // safety-critical
+  MESSAGES
+  MEDICATION
+  SCHEDULE_CHANGES // safety-critical onboard
+  RING
+  BILLING
+  CONSENT
+  MARKETING
+
+  @@schema("comms")
+}
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+  SMS
+  PUSH
+
+  @@schema("comms")
+}
+
+enum DeliveryStatus {
+  QUEUED
+  SENT
+  DELIVERED
+  FAILED
+
+  @@schema("comms")
+}
+
+/// Conversation between a guest and authorised HELIX staff.
+model MessageThread {
+  id              String      @id @default(uuid(7)) @db.Uuid
+  guestId         String      @db.Uuid
+  topic           ThreadTopic
+  subject         String?
+  assignedStaffId String?     @db.Uuid
+  lastMessageAt   DateTime?
+  closedAt        DateTime?
+  createdAt       DateTime    @default(now())
+
+  guest         Guest      @relation(fields: [guestId], references: [id])
+  assignedStaff StaffUser? @relation(fields: [assignedStaffId], references: [id])
+  messages      Message[]
+
+  @@index([guestId, lastMessageAt(sort: Desc)])
+  @@schema("comms")
+}
+
+/// Exactly one of senderGuestId / senderStaffId is set (DB check in migration).
+model Message {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  threadId      String    @db.Uuid
+  senderType    ActorType
+  senderGuestId String?   @db.Uuid
+  senderStaffId String?   @db.Uuid
+  bodyEnc       Bytes
+  sentAt        DateTime  @default(now())
+  readAt        DateTime?
+
+  thread      MessageThread @relation(fields: [threadId], references: [id])
+  senderGuest Guest?        @relation(fields: [senderGuestId], references: [id])
+  senderStaff StaffUser?    @relation(fields: [senderStaffId], references: [id])
+  attachments Document[]
+
+  @@index([threadId, sentAt])
+  @@schema("comms")
+}
+
+/// In-app notification (G46). `payload` holds ids and generic text only: no PHI.
+model Notification {
+  id             String               @id @default(uuid(7)) @db.Uuid
+  guestId        String               @db.Uuid
+  category       NotificationCategory
+  type           String /// e.g. "order.kit_dispatched", "finding.urgent"
+  title          String /// generic, e.g. "You have a new message in HELIX"
+  payload        Json /// entity ids for the deep link, no clinical details
+  deepLink       String
+  requiresAck    Boolean              @default(false) /// urgent findings, schedule changes
+  acknowledgedAt DateTime?
+  readAt         DateTime?
+  createdAt      DateTime             @default(now())
+
+  guest      Guest                  @relation(fields: [guestId], references: [id])
+  deliveries NotificationDelivery[]
+
+  @@index([guestId, readAt])
+  @@schema("comms")
+}
+
+/// One attempt to deliver a notification on a channel.
+model NotificationDelivery {
+  id                String              @id @default(uuid(7)) @db.Uuid
+  notificationId    String              @db.Uuid
+  channel           NotificationChannel
+  status            DeliveryStatus      @default(QUEUED)
+  providerMessageId String?
+  failureReason     String?
+  sentAt            DateTime?
+  createdAt         DateTime            @default(now())
+
+  notification Notification @relation(fields: [notificationId], references: [id])
+
+  @@index([notificationId])
+  @@schema("comms")
+}
+
+/// Optional channels per category (G05 / G47). FINDINGS and SCHEDULE_CHANGES are
+/// always delivered regardless of preference (R-NOTIF-2).
+model NotificationPreference {
+  guestId   String               @db.Uuid
+  category  NotificationCategory
+  channel   NotificationChannel
+  enabled   Boolean
+  updatedAt DateTime             @updatedAt
+
+  guest Guest @relation(fields: [guestId], references: [id])
+
+  @@id([guestId, category, channel])
+  @@schema("comms")
+}
+
+/// Browser push endpoint (Web Push).
+model PushSubscription {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  guestId   String   @db.Uuid
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  guest Guest @relation(fields: [guestId], references: [id], onDelete: Cascade)
+
+  @@schema("comms")
+}

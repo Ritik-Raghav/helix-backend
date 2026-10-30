@@ -1,0 +1,224 @@
+// =============================================================================
+// CARE: programmes, consultations, plans, prescriptions and formulations
+// Screens: G27–G35 · Rules: BR-02 (both programmes always), BR-05 (conditional
+// prescriptions/formulations), BR-06 (medication charged separately),
+// BR-16 (approved consultation notes only), BR-18 (provisional voyage plans)
+// =============================================================================
+
+enum ProgrammeType {
+  CELLULAR_ADVANTAGE // Medical Doctor
+  SACRED_VITALITY // Ayurvedic Practitioner
+
+  @@schema("care")
+}
+
+/// PRD §12.8
+enum ProgrammeStatus {
+  AWAITING_REVIEW
+  ACTIVE_PLAN
+  MONITORING
+  REFERRED_EXTERNALLY
+
+  @@schema("care")
+}
+
+/// PRD §12.7
+enum ConsultationStatus {
+  PENDING
+  BOOKED
+  WAITING_ROOM
+  IN_PROGRESS
+  COMPLETED
+  MISSED
+  DECLINED
+  CANCELLED
+  PRACTITIONER_DELAYED
+
+  @@schema("care")
+}
+
+/// PRD §12.9 (NONE = no Plan row yet)
+enum PlanStatus {
+  PROVISIONAL
+  APPROVED
+  FINAL
+  SUPERSEDED
+
+  @@schema("care")
+}
+
+enum InteractionReviewStatus {
+  PENDING
+  COMPLETED
+  CONCERNS_RAISED
+
+  @@schema("care")
+}
+
+/// Every guest has BOTH programmes (created together at registration, BR-02).
+model Programme {
+  id                 String          @id @default(uuid(7)) @db.Uuid
+  guestId            String          @db.Uuid
+  type               ProgrammeType
+  status             ProgrammeStatus @default(AWAITING_REVIEW)
+  responsibleStaffId String?         @db.Uuid
+  goals              String[] /// e.g. Energy, Metabolic health, Sleep
+  approvedSummaryEnc Bytes? /// approved findings & recommendations
+  nextReviewAt       DateTime?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+
+  guest            Guest          @relation(fields: [guestId], references: [id])
+  responsibleStaff StaffUser?     @relation(fields: [responsibleStaffId], references: [id])
+  consultations    Consultation[]
+  prescriptions    Prescription[]
+  formulations     Formulation[]
+
+  @@unique([guestId, type])
+  @@schema("care")
+}
+
+/// Video consultation. The time slot is the linked Appointment (category CONSULTATION).
+model Consultation {
+  id                 String             @id @default(uuid(7)) @db.Uuid
+  guestId            String             @db.Uuid
+  programmeId        String             @db.Uuid
+  practitionerId     String?            @db.Uuid
+  appointmentId      String             @unique @db.Uuid
+  status             ConsultationStatus @default(PENDING)
+  purpose            String?
+  videoRoomId        String? /// healthcare-compliant video vendor room
+  approvedOutcomeEnc Bytes? /// shown only once approved (BR-16)
+  outcomeApprovedAt  DateTime?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  guest        Guest       @relation(fields: [guestId], references: [id])
+  programme    Programme   @relation(fields: [programmeId], references: [id])
+  practitioner StaffUser?  @relation(fields: [practitionerId], references: [id])
+  appointment  Appointment @relation(fields: [appointmentId], references: [id])
+
+  @@index([guestId, status])
+  @@schema("care")
+}
+
+/// "My Plan" (G33). One plan per guest; content lives in approved versions.
+model Plan {
+  id               String     @id @default(uuid(7)) @db.Uuid
+  guestId          String     @unique @db.Uuid
+  status           PlanStatus
+  currentVersionId String?    @unique @db.Uuid
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+
+  guest          Guest         @relation(fields: [guestId], references: [id])
+  currentVersion PlanVersion?  @relation("CurrentPlanVersion", fields: [currentVersionId], references: [id])
+  versions       PlanVersion[] @relation("PlanVersions")
+
+  @@schema("care")
+}
+
+/// Approved plan versions only (drafts: clinical_drafts.PlanDraft).
+/// Voyage plans stay PROVISIONAL until the Blueprint is READY (BR-18).
+model PlanVersion {
+  id           String     @id @default(uuid(7)) @db.Uuid
+  planId       String     @db.Uuid
+  version      Int
+  status       PlanStatus
+  contentEnc   Bytes /// sections: goals, CA summary, SV summary, monitoring, referrals
+  approvedById String     @db.Uuid
+  approvedAt   DateTime
+  nextReviewAt DateTime?
+  createdAt    DateTime   @default(now())
+
+  plan       Plan       @relation("PlanVersions", fields: [planId], references: [id])
+  approvedBy StaffUser  @relation(fields: [approvedById], references: [id])
+  currentFor Plan?      @relation("CurrentPlanVersion")
+  tasks      PlanTask[]
+
+  @@unique([planId, version])
+  @@schema("care")
+}
+
+/// Plan checklist item. Only non-clinical tasks can be ticked by the guest.
+model PlanTask {
+  id            String         @id @default(uuid(7)) @db.Uuid
+  planVersionId String         @db.Uuid
+  title         String
+  description   String?
+  programme     ProgrammeType?
+  isClinical    Boolean        @default(false)
+  dueAt         DateTime?
+  completedAt   DateTime?
+  sortOrder     Int            @default(0)
+
+  planVersion PlanVersion @relation(fields: [planVersionId], references: [id])
+
+  @@index([planVersionId])
+  @@schema("care")
+}
+
+/// Medication prescription (G34). Exists only when prescribed (BR-05); its
+/// fulfilment and payment run through the linked Order (type MEDICATION).
+model Prescription {
+  id            String    @id @default(uuid(7)) @db.Uuid
+  guestId       String    @db.Uuid
+  programmeId   String?   @db.Uuid
+  prescriberId  String    @db.Uuid
+  pharmacyId    String?   @db.Uuid
+  orderId       String    @unique @db.Uuid
+  directions    String
+  safetyInfoEnc Bytes? /// side effects, interactions, warnings
+  issuedAt      DateTime  @default(now())
+  reviewDueAt   DateTime? /// refill & review requirement
+  createdAt     DateTime  @default(now())
+
+  guest      Guest              @relation(fields: [guestId], references: [id])
+  programme  Programme?         @relation(fields: [programmeId], references: [id])
+  prescriber StaffUser          @relation(fields: [prescriberId], references: [id])
+  pharmacy   Provider?          @relation(fields: [pharmacyId], references: [id])
+  order      Order              @relation(fields: [orderId], references: [id])
+  items      PrescriptionItem[]
+
+  @@index([guestId])
+  @@schema("care")
+}
+
+model PrescriptionItem {
+  id             String  @id @default(uuid(7)) @db.Uuid
+  prescriptionId String  @db.Uuid
+  medicineName   String /// e.g. "Metformin XR"
+  strength       String /// e.g. "500 mg"
+  quantity       String /// e.g. "60 tablets"
+  directions     String?
+
+  prescription Prescription @relation(fields: [prescriptionId], references: [id])
+
+  @@schema("care")
+}
+
+/// Ayurvedic botanical formulation (G35). Conditional (BR-05); may be
+/// chargeable or included (Q-06). Fulfilment via the linked Order (FORMULATION).
+model Formulation {
+  id                      String                  @id @default(uuid(7)) @db.Uuid
+  guestId                 String                  @db.Uuid
+  programmeId             String?                 @db.Uuid
+  practitionerId          String                  @db.Uuid
+  makerId                 String?                 @db.Uuid /// HELIX Labs or partner
+  orderId                 String                  @unique @db.Uuid
+  name                    String /// e.g. "Rasayana Vitality Blend"
+  description             String?
+  instructions            String
+  interactionReviewStatus InteractionReviewStatus @default(PENDING)
+  approvedAt              DateTime
+  createdAt               DateTime                @default(now())
+
+  guest        Guest      @relation(fields: [guestId], references: [id])
+  programme    Programme? @relation(fields: [programmeId], references: [id])
+  practitioner StaffUser  @relation(fields: [practitionerId], references: [id])
+  maker        Provider?  @relation(fields: [makerId], references: [id])
+  order        Order      @relation(fields: [orderId], references: [id])
+
+  @@index([guestId])
+  @@schema("care")
+}

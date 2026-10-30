@@ -1,0 +1,66 @@
+// =============================================================================
+// CLINICAL DRAFTS: unapproved and AI-generated drafts (BR-04)
+// -----------------------------------------------------------------------------
+// The `helix_api_guest` database role has NO grant on this schema, so even a bug
+// in guest code cannot read drafts. On approval, the service copies the content
+// into the matching approved table (care.Review, care.PlanVersion, voyage.Blueprint)
+// inside one transaction and marks the draft PUBLISHED.
+//
+// guestId / authorId are plain UUID columns WITHOUT Prisma relations on purpose,
+// so guest-facing queries can never `include` a draft.
+// =============================================================================
+
+enum DraftStatus {
+  DRAFT
+  SUBMITTED_FOR_APPROVAL
+  PUBLISHED
+  DISCARDED
+
+  @@schema("clinical_drafts")
+}
+
+model ReviewDraft {
+  id                String      @id @default(uuid(7)) @db.Uuid
+  guestId           String      @db.Uuid
+  authorId          String      @db.Uuid
+  reportIds         String[]    @db.Uuid
+  bodyEnc           Bytes
+  aiGenerated       Boolean     @default(false)
+  status            DraftStatus @default(DRAFT)
+  publishedReviewId String?     @db.Uuid
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  @@index([guestId, status])
+  @@schema("clinical_drafts")
+}
+
+model PlanDraft {
+  id                     String      @id @default(uuid(7)) @db.Uuid
+  guestId                String      @db.Uuid
+  authorId               String      @db.Uuid
+  contentEnc             Bytes
+  aiGenerated            Boolean     @default(false)
+  status                 DraftStatus @default(DRAFT)
+  publishedPlanVersionId String?     @db.Uuid
+  createdAt              DateTime    @default(now())
+  updatedAt              DateTime    @updatedAt
+
+  @@index([guestId, status])
+  @@schema("clinical_drafts")
+}
+
+model BlueprintDraft {
+  id          String      @id @default(uuid(7)) @db.Uuid
+  guestId     String      @db.Uuid
+  authorId    String      @db.Uuid
+  section     String /// e.g. "important_findings", "recommendations"
+  contentEnc  Bytes
+  aiGenerated Boolean     @default(false)
+  status      DraftStatus @default(DRAFT)
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
+
+  @@index([guestId, status])
+  @@schema("clinical_drafts")
+}

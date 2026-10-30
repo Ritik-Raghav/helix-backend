@@ -1,0 +1,170 @@
+// =============================================================================
+// VOYAGE: ships, itineraries, guest bookings, preparation, Blueprint
+// Screens: G13, G39–G43 (Voyage route only) · Rule: BR-07 (Blueprint release)
+// =============================================================================
+
+enum VoyageStatus {
+  SCHEDULED
+  BOARDING
+  AT_SEA
+  COMPLETED
+  CANCELLED
+
+  @@schema("voyage")
+}
+
+enum BoardingStatus {
+  NOT_BOARDED
+  BOARDED
+  DISEMBARKED
+
+  @@schema("voyage")
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  DONE
+
+  @@schema("voyage")
+}
+
+/// PRD §12.12
+enum BlueprintStatus {
+  GATHERING_INFORMATION
+  REVIEWS_IN_PROGRESS
+  AWAITING_APPROVALS
+  READY
+
+  @@schema("voyage")
+}
+
+model Voyage {
+  id              String       @id @default(uuid(7)) @db.Uuid
+  name            String /// e.g. "Lisbon to Athens"
+  shipName        String /// e.g. "HELIX Serenity"
+  status          VoyageStatus @default(SCHEDULED)
+  embarkPort      String
+  disembarkPort   String
+  departsAt       DateTime
+  returnsAt       DateTime
+  shipTimezone    String /// onboard items are shown in ship time
+  terminal        String?
+  boardingOpensAt DateTime?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  portCalls    VoyagePortCall[]
+  guests       VoyageGuest[]
+  appointments Appointment[] /// onboard schedule items and excursions
+  blueprints   Blueprint[]
+
+  @@schema("voyage")
+}
+
+/// Itinerary stop (G39 route map, G40 "At sea → Valletta").
+model VoyagePortCall {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  voyageId  String    @db.Uuid
+  sequence  Int
+  dayNumber Int
+  portName  String /// "At sea" for sea days
+  arrivesAt DateTime?
+  departsAt DateTime?
+
+  voyage Voyage @relation(fields: [voyageId], references: [id])
+
+  @@unique([voyageId, sequence])
+  @@schema("voyage")
+}
+
+/// A guest's booking on a voyage.
+model VoyageGuest {
+  id                   String         @id @default(uuid(7)) @db.Uuid
+  voyageId             String         @db.Uuid
+  guestId              String         @db.Uuid
+  cabin                String?
+  boardingStatus       BoardingStatus @default(NOT_BOARDED)
+  onboardModeEnabledAt DateTime? /// switches the app to "Today onboard" (G40)
+  monitoringUntil      DateTime? /// 12 months post-voyage
+  createdAt            DateTime       @default(now())
+
+  voyage           Voyage                  @relation(fields: [voyageId], references: [id])
+  guest            Guest                   @relation(fields: [guestId], references: [id])
+  preparationTasks VoyagePreparationTask[]
+
+  @@unique([voyageId, guestId])
+  @@schema("voyage")
+}
+
+/// Travel documents and preparation checklist (G13, G39): passport, insurance,
+/// health declaration…
+model VoyagePreparationTask {
+  id            String     @id @default(uuid(7)) @db.Uuid
+  voyageGuestId String     @db.Uuid
+  key           String /// e.g. "passport", "travel_insurance", "health_declaration"
+  title         String
+  status        TaskStatus @default(TODO)
+  dueAt         DateTime?
+  completedAt   DateTime?
+
+  voyageGuest VoyageGuest @relation(fields: [voyageGuestId], references: [id])
+
+  @@unique([voyageGuestId, key])
+  @@schema("voyage")
+}
+
+/// Personal Health Blueprint™. READY only when the checklist is complete AND all
+/// required approvals exist (BR-07). Release is staff-only and audited.
+model Blueprint {
+  id              String          @id @default(uuid(7)) @db.Uuid
+  guestId         String          @unique @db.Uuid
+  voyageId        String          @db.Uuid
+  status          BlueprintStatus @default(GATHERING_INFORMATION)
+  progressPercent Int             @default(0)
+  documentId      String?         @unique @db.Uuid /// released PDF
+  releasedAt      DateTime?
+  releasedById    String?         @db.Uuid
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  guest      Guest                    @relation(fields: [guestId], references: [id])
+  voyage     Voyage                   @relation(fields: [voyageId], references: [id])
+  document   Document?                @relation(fields: [documentId], references: [id])
+  releasedBy StaffUser?               @relation(fields: [releasedById], references: [id])
+  checklist  BlueprintChecklistItem[]
+  approvals  BlueprintApproval[]
+
+  @@schema("voyage")
+}
+
+/// G42 checklist: pre-voyage results, onboard diagnostics, medical review,
+/// Ayurvedic review, professional approvals, final report.
+model BlueprintChecklistItem {
+  id          String     @id @default(uuid(7)) @db.Uuid
+  blueprintId String     @db.Uuid
+  key         String
+  label       String
+  status      TaskStatus @default(TODO)
+  sortOrder   Int
+  completedAt DateTime?
+
+  blueprint Blueprint @relation(fields: [blueprintId], references: [id])
+
+  @@unique([blueprintId, key])
+  @@schema("voyage")
+}
+
+model BlueprintApproval {
+  id          String        @id @default(uuid(7)) @db.Uuid
+  blueprintId String        @db.Uuid
+  approverId  String        @db.Uuid
+  programme   ProgrammeType /// medical (CA) and Ayurvedic (SV) sign-off
+  approvedAt  DateTime      @default(now())
+
+  blueprint Blueprint @relation(fields: [blueprintId], references: [id])
+  approver  StaffUser @relation(fields: [approverId], references: [id])
+
+  @@unique([blueprintId, programme])
+  @@schema("voyage")
+}

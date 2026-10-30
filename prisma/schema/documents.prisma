@@ -1,0 +1,104 @@
+// =============================================================================
+// DOCUMENTS & PROVIDERS: stored files (S3) and external partners
+// =============================================================================
+
+enum DocumentKind {
+  QUESTIONNAIRE_UPLOAD
+  LAB_REPORT
+  SCAN_REPORT
+  ONBOARD_REPORT
+  APPROVED_SUMMARY
+  BLUEPRINT
+  INVOICE
+  RECEIPT
+  CONSENT_COPY
+  MESSAGE_ATTACHMENT
+  DATA_EXPORT
+  OTHER
+
+  @@schema("care")
+}
+
+enum VirusScanStatus {
+  PENDING
+  CLEAN
+  INFECTED
+  FAILED
+
+  @@schema("care")
+}
+
+/// Any stored file. Uploaded straight to S3 via presigned POST, virus-scanned
+/// before anyone can open it, served via short-lived signed URLs. Never modified.
+model Document {
+  id              String          @id @default(uuid(7)) @db.Uuid
+  guestId         String          @db.Uuid
+  kind            DocumentKind
+  s3Key           String          @unique
+  fileName        String
+  mimeType        String
+  sizeBytes       Int
+  sha256          String
+  pageCount       Int?
+  scanStatus      VirusScanStatus @default(PENDING)
+  uploadedByType  ActorType
+  uploadedById    String?         @db.Uuid
+  questionnaireId String?         @db.Uuid
+  messageId       String?         @db.Uuid
+  createdAt       DateTime        @default(now())
+
+  guest         Guest          @relation(fields: [guestId], references: [id])
+  questionnaire Questionnaire? @relation(fields: [questionnaireId], references: [id])
+  message       Message?       @relation(fields: [messageId], references: [id])
+
+  report          Report?
+  invoice         Invoice?
+  blueprint       Blueprint?
+  accountRequests AccountRequest[]
+
+  @@index([guestId, kind])
+  @@schema("care")
+}
+
+enum ProviderType {
+  LABORATORY
+  SCAN_CLINIC
+  PHARMACY
+  RING_VENDOR
+  FORMULATION_MAKER
+  COURIER
+  HELIX_BACK_OFFICE
+  HELIX_ONBOARD_TEAM
+
+  @@schema("care")
+}
+
+/// External partner or internal team that fulfils orders and appointments.
+/// Each scan clinic location is its own row (G08 clinic picker).
+model Provider {
+  id                 String       @id @default(uuid(7)) @db.Uuid
+  type               ProviderType
+  name               String /// e.g. "Synlab Laboratories", "The London Clinic"
+  phone              String?
+  email              String?
+  addressLine1       String?
+  city               String?
+  postcode           String?
+  countryCode        String?      @db.Char(2)
+  latitude           Decimal?     @db.Decimal(9, 6)
+  longitude          Decimal?     @db.Decimal(9, 6)
+  accessibilityNotes String? /// e.g. "Step-free access, lift to 2nd floor"
+  integrationKey     String? /// which adapter handles it (lab, scan, pharmacy…)
+  active             Boolean      @default(true)
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+
+  orders           Order[]        @relation("OrderProvider")
+  appointments     Appointment[]
+  reports          Report[]
+  pharmacyFor      Prescription[]
+  formulationsMade Formulation[]
+
+  @@index([type, active])
+  @@schema("care")
+}

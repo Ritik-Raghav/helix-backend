@@ -1,0 +1,240 @@
+// =============================================================================
+// RESULTS & CLINICAL REVIEW: original reports, extracted values, approved reviews
+// Screens: G22–G26, G36, G43 · Rules: BR-03 (originals visible immediately),
+// BR-04 (approved only), BR-12 (unverified values excluded from scores)
+// =============================================================================
+
+enum ReportType {
+  BLOOD
+  SCAN
+  ONBOARD
+  RING_SUMMARY
+  OTHER
+
+  @@schema("care")
+}
+
+enum ReportPhase {
+  PRE_VOYAGE
+  ONBOARD
+  FOLLOW_UP
+
+  @@schema("care")
+}
+
+/// PRD §12.6
+enum ReportReviewStatus {
+  UPLOADED
+  REVIEW_IN_PROGRESS
+  REVIEWED
+
+  @@schema("care")
+}
+
+enum ValueVerification {
+  UNVERIFIED
+  VERIFIED
+  CORRECTED
+
+  @@schema("care")
+}
+
+enum ValueFlag {
+  LOW
+  NORMAL
+  HIGH
+  CRITICAL
+
+  @@schema("care")
+}
+
+enum ReviewOutcome {
+  NO_ACTION
+  CONSULTATION_REQUIRED
+  MONITORING
+  EXTERNAL_REFERRAL
+
+  @@schema("care")
+}
+
+enum FindingUrgency {
+  ROUTINE // teal
+  PROMPT // amber: GP / specialist within days
+  URGENT // red: immediate assistance
+
+  @@schema("care")
+}
+
+enum OutcomeType {
+  MONITORING_ONLY
+  GP_REFERRAL
+  SPECIALIST_REFERRAL
+  URGENT_CARE
+
+  @@schema("care")
+}
+
+/// Original provider report. Visible to the guest as soon as it is uploaded (BR-03).
+model Report {
+  id               String             @id @default(uuid(7)) @db.Uuid
+  guestId          String             @db.Uuid
+  orderId          String?            @db.Uuid
+  providerId       String?            @db.Uuid
+  documentId       String             @unique @db.Uuid /// the untouched original file
+  type             ReportType
+  phase            ReportPhase
+  title            String /// e.g. "Complete Blood Profile"
+  referenceCode    String?
+  reportDate       DateTime?          @db.Date
+  collectionDate   DateTime?          @db.Date
+  receivedAt       DateTime           @default(now())
+  visibleToGuestAt DateTime? /// = receivedAt (BR-03)
+  reviewStatus     ReportReviewStatus @default(UPLOADED)
+  createdAt        DateTime           @default(now())
+
+  guest    Guest     @relation(fields: [guestId], references: [id])
+  order    Order?    @relation(fields: [orderId], references: [id])
+  provider Provider? @relation(fields: [providerId], references: [id])
+  document Document  @relation(fields: [documentId], references: [id])
+
+  values           StructuredValue[]
+  reviewLinks      ReviewReport[]
+  sourceOfFindings Finding[]
+
+  @@index([guestId, phase, receivedAt(sort: Desc)])
+  @@schema("care")
+}
+
+/// One extracted biomarker value. Only VERIFIED / CORRECTED values are used in
+/// scores, comparisons and final reports (BR-12).
+model StructuredValue {
+  id           String            @id @default(uuid(7)) @db.Uuid
+  reportId     String            @db.Uuid
+  analyteCode  String? /// LOINC where possible
+  name         String /// e.g. "LDL Cholesterol"
+  valueNum     Decimal?          @db.Decimal(14, 4)
+  valueText    String?
+  unit         String?
+  refLow       Decimal?          @db.Decimal(14, 4)
+  refHigh      Decimal?          @db.Decimal(14, 4)
+  refText      String? /// e.g. "<3.0"
+  flag         ValueFlag?
+  verification ValueVerification @default(UNVERIFIED)
+  verifiedById String?           @db.Uuid
+  verifiedAt   DateTime?
+  createdAt    DateTime          @default(now())
+
+  report      Report                      @relation(fields: [reportId], references: [id])
+  verifiedBy  StaffUser?                  @relation("ValueVerifiedBy", fields: [verifiedById], references: [id])
+  corrections StructuredValueCorrection[]
+
+  @@index([reportId])
+  @@index([analyteCode, verification])
+  @@schema("care")
+}
+
+/// Correction history shown on G23.
+model StructuredValueCorrection {
+  id                String   @id @default(uuid(7)) @db.Uuid
+  structuredValueId String   @db.Uuid
+  oldValue          String
+  newValue          String
+  reason            String?
+  correctedById     String   @db.Uuid
+  correctedAt       DateTime @default(now())
+
+  structuredValue StructuredValue @relation(fields: [structuredValueId], references: [id])
+  correctedBy     StaffUser       @relation(fields: [correctedById], references: [id])
+
+  @@schema("care")
+}
+
+/// APPROVED clinical review only. Drafts live in clinical_drafts.ReviewDraft.
+/// DB check (migration): approvedAt IS NOT NULL AND reviewerId IS NOT NULL.
+model Review {
+  id                  String         @id @default(uuid(7)) @db.Uuid
+  guestId             String         @db.Uuid
+  reviewerId          String         @db.Uuid
+  programme           ProgrammeType?
+  explanationEnc      Bytes /// approved plain-language explanation
+  ringContributionEnc Bytes? /// "How your ring data contributed"
+  outcome             ReviewOutcome
+  approvedAt          DateTime
+  acknowledgedAt      DateTime?
+  createdAt           DateTime       @default(now())
+
+  guest    Guest          @relation(fields: [guestId], references: [id])
+  reviewer StaffUser      @relation(fields: [reviewerId], references: [id])
+  reports  ReviewReport[]
+  findings Finding[]
+  outcomes Outcome[]
+
+  @@index([guestId, approvedAt(sort: Desc)])
+  @@schema("care")
+}
+
+/// Which reports a review covers (many-to-many).
+model ReviewReport {
+  reviewId String @db.Uuid
+  reportId String @db.Uuid
+
+  review Review @relation(fields: [reviewId], references: [id])
+  report Report @relation(fields: [reportId], references: [id])
+
+  @@id([reviewId, reportId])
+  @@schema("care")
+}
+
+/// Important finding inside an approved review (G26). PROMPT/URGENT trigger
+/// email + SMS notifications and need acknowledgement.
+model Finding {
+  id                      String         @id @default(uuid(7)) @db.Uuid
+  reviewId                String         @db.Uuid
+  urgency                 FindingUrgency
+  title                   String /// non-clinical headline, e.g. "Elevated fasting glucose"
+  bodyEnc                 Bytes /// what we found, why it matters
+  actionEnc               Bytes /// what you should do
+  actWithinDays           Int?
+  sourceReportId          String?        @db.Uuid
+  acknowledgedAt          DateTime?
+  externalCareConfirmedAt DateTime?
+  createdAt               DateTime       @default(now())
+
+  review       Review  @relation(fields: [reviewId], references: [id])
+  sourceReport Report? @relation(fields: [sourceReportId], references: [id])
+
+  @@index([reviewId])
+  @@schema("care")
+}
+
+/// G36 "Your outcome": monitoring-only or referral, never shown as a failure (BR-20).
+model Outcome {
+  id           String      @id @default(uuid(7)) @db.Uuid
+  guestId      String      @db.Uuid
+  reviewId     String?     @db.Uuid
+  type         OutcomeType
+  detailsEnc   Bytes
+  nextReviewAt DateTime?
+  createdAt    DateTime    @default(now())
+
+  guest                Guest                 @relation(fields: [guestId], references: [id])
+  review               Review?               @relation(fields: [reviewId], references: [id])
+  externalAppointments ExternalAppointment[]
+
+  @@index([guestId])
+  @@schema("care")
+}
+
+/// Guest-recorded appointment with their GP or specialist after a referral.
+model ExternalAppointment {
+  id           String   @id @default(uuid(7)) @db.Uuid
+  outcomeId    String   @db.Uuid
+  providerName String
+  date         DateTime
+  notes        String?
+  createdAt    DateTime @default(now())
+
+  outcome Outcome @relation(fields: [outcomeId], references: [id])
+
+  @@schema("care")
+}

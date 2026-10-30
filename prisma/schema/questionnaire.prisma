@@ -1,0 +1,68 @@
+// =============================================================================
+// QUESTIONNAIRE: one combined health assessment for both programmes
+// Screens: G06 (A–F) · Rules: BR-13 (one assessment), BR-14 (immutable + amendments),
+// BR-21 (urgent-safety guidance)
+// =============================================================================
+
+enum QuestionnaireStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  SUBMITTED
+  AMENDMENT_IN_PROGRESS
+
+  @@schema("care")
+}
+
+/// Data-driven question set (sections, questions, conditional logic, urgent-safety
+/// rules) authored by the clinical team. Published versions are immutable.
+model QuestionnaireTemplate {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  version     String    @unique /// e.g. "2026.1"
+  definition  Json /// sections → questions → types, options, conditions, safety rules
+  publishedAt DateTime?
+  createdAt   DateTime  @default(now())
+
+  questionnaires Questionnaire[]
+
+  @@schema("care")
+}
+
+/// The guest's assessment. Answers autosave into `answersEnc`; on submit the
+/// answers are frozen into `submittedSnapshotEnc` and never changed again.
+model Questionnaire {
+  id                      String              @id @default(uuid(7)) @db.Uuid
+  guestId                 String              @unique @db.Uuid
+  templateId              String              @db.Uuid
+  status                  QuestionnaireStatus @default(NOT_STARTED)
+  currentSection          Int                 @default(1) /// 1–10
+  progressPercent         Int                 @default(0)
+  answersEnc              Bytes? /// working copy (encrypted JSON)
+  lastSavedAt             DateTime?
+  submittedAt             DateTime?
+  submittedSnapshotEnc    Bytes? /// immutable original (BR-14)
+  urgentSafetyTriggeredAt DateTime? /// BR-21
+  createdAt               DateTime            @default(now())
+  updatedAt               DateTime            @updatedAt
+
+  guest      Guest                    @relation(fields: [guestId], references: [id])
+  template   QuestionnaireTemplate    @relation(fields: [templateId], references: [id])
+  amendments QuestionnaireAmendment[]
+  documents  Document[] /// uploaded prescriptions / reports (G06-C)
+
+  @@schema("care")
+}
+
+/// Later changes after submission, versioned (BR-14).
+model QuestionnaireAmendment {
+  id              String   @id @default(uuid(7)) @db.Uuid
+  questionnaireId String   @db.Uuid
+  version         Int /// 1, 2, 3…
+  changesEnc      Bytes /// encrypted diff of changed answers
+  reason          String?
+  createdAt       DateTime @default(now())
+
+  questionnaire Questionnaire @relation(fields: [questionnaireId], references: [id])
+
+  @@unique([questionnaireId, version])
+  @@schema("care")
+}

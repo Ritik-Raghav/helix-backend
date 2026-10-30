@@ -1,0 +1,43 @@
+// =============================================================================
+// CONSENT: versioned consent texts and the append-only acceptance trail
+// Screens: G05, G47 · Rules: BR-15 (never pre-selected), BR-17 (withdrawal keeps reports)
+// =============================================================================
+
+/// One version of one consent statement. A new version forces re-consent on next sign-in.
+model ConsentDocument {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  key         String /// e.g. "health_data_processing", "ring_data", "marketing"
+  version     String /// e.g. "2.1"
+  title       String /// checkbox label shown on G05
+  summary     String? /// one-line plain-English summary under the label
+  body        String /// full expandable text
+  required    Boolean
+  sortOrder   Int       @default(0) /// display order within a version
+  effectiveAt DateTime
+  retiredAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  records ConsentRecord[]
+
+  @@unique([key, version])
+  @@schema("audit")
+}
+
+/// Append-only: every accept or withdraw is a new row with IP and user agent.
+model ConsentRecord {
+  id                String    @id @default(uuid(7)) @db.Uuid
+  guestId           String    @db.Uuid
+  consentDocumentId String    @db.Uuid
+  accepted          Boolean
+  acceptedAt        DateTime?
+  withdrawnAt       DateTime?
+  ipAddress         String
+  userAgent         String
+  createdAt         DateTime  @default(now())
+
+  guest           Guest           @relation(fields: [guestId], references: [id])
+  consentDocument ConsentDocument @relation(fields: [consentDocumentId], references: [id])
+
+  @@index([guestId, consentDocumentId, createdAt(sort: Desc)])
+  @@schema("audit")
+}

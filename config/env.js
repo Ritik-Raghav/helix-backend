@@ -1,0 +1,30 @@
+import { z } from "zod";
+
+const booleanFlag = z
+  .enum(["true", "false"])
+  .default("false")
+  .transform((value) => value === "true");
+
+const schema = z.object({
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  PORT: z.coerce.number().int().positive().default(5000),
+  DATABASE_URL: z.string().min(1),
+  FRONTEND_ORIGIN: z.string().url().default("http://localhost:5173"),
+  SESSION_TTL_HOURS: z.coerce.number().int().positive().default(12),
+  CONTACT_VERIFICATION_ENABLED: booleanFlag.refine((enabled) => !enabled, {
+    message: "OTP verification is not implemented yet; keep CONTACT_VERIFICATION_ENABLED=false",
+  }),
+  SIGN_UP_RATE_LIMIT_PER_HOUR: z.coerce.number().int().positive().default(10),
+});
+
+const parsed = schema.safeParse(process.env);
+
+if (!parsed.success) {
+  console.error("Invalid environment configuration:", z.prettifyError(parsed.error));
+  process.exit(1);
+}
+
+export const env = Object.freeze({
+  ...parsed.data,
+  isProduction: parsed.data.NODE_ENV === "production",
+});

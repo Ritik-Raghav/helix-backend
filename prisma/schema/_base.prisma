@@ -1,0 +1,36 @@
+// =============================================================================
+// HELIX database: base configuration
+// -----------------------------------------------------------------------------
+// The schema is split by domain (one file per area). Visual ERD: ../../docs/database/
+//
+// Conventions (from docs/HELIX-Technical-Architecture.md §6):
+//   • PostgreSQL 16. Primary keys are UUID v7 (time-sortable).
+//   • All timestamps are stored in UTC.
+//   • Money = integer minor units (`…Minor`) + ISO-4217 `currency`. Never floats.
+//   • `…Enc` columns hold application-level envelope-encrypted bytes (AES-256-GCM,
+//     KMS data keys): questionnaire answers, clinical text, message bodies, tokens.
+//   • Every status change writes a history row; history and audit tables are append-only.
+//   • Guests are never hard-deleted (medical-record retention, BR-22): use `status`/`deletedAt`.
+//   • Postgres schemas separate concerns. The guest DB role has NO access to
+//     `clinical_drafts`, so unapproved drafts can never reach a guest (BR-04).
+// =============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+  schemas  = ["identity", "care", "clinical_drafts", "voyage", "ring", "billing", "comms", "audit"]
+}
+
+/// Who performed an action or caused a change.
+enum ActorType {
+  GUEST
+  STAFF
+  SYSTEM
+  PROVIDER
+
+  @@schema("audit")
+}

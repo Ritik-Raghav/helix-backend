@@ -1,0 +1,92 @@
+// =============================================================================
+// APPOINTMENTS & SCHEDULE: one calendar for diagnostics, care and voyage life
+// Screens: G17, G18, G27, G37, G38, G40, G41 · Rule: BR-19 (admin changes ≠ clinical)
+// =============================================================================
+
+/// Calendar categories (G37 filters). VOYAGE_ACTIVITY and EXCURSION are Voyage only.
+enum AppointmentCategory {
+  PHLEBOTOMY
+  SCAN
+  CONSULTATION
+  THERAPY
+  ONBOARD_DIAGNOSTIC
+  VOYAGE_ACTIVITY
+  EXCURSION
+  REMINDER
+
+  @@schema("care")
+}
+
+/// PRD §12.2 (phlebotomy) generalised to every appointment.
+enum AppointmentStatus {
+  REQUESTED
+  PENDING
+  CONFIRMED
+  EN_ROUTE
+  IN_PROGRESS
+  COMPLETED
+  MISSED
+  RESCHEDULE_REQUESTED
+  CANCELLED
+
+  @@schema("care")
+}
+
+model Appointment {
+  id               String              @id @default(uuid(7)) @db.Uuid
+  guestId          String              @db.Uuid
+  category         AppointmentCategory
+  status           AppointmentStatus   @default(PENDING)
+  title            String
+  description      String?
+  startsAt         DateTime
+  endsAt           DateTime
+  timezone         String /// guest zone, or ship time for onboard items
+  locationName     String? /// e.g. "Medical Suite, Deck 5", "Deck 4, Tender Station"
+  locationDetails  Json? /// address, map link, meeting point
+  responsibleTeam  String? /// e.g. "Synlab Home Visits", "Voyage Excursions"
+  assigneeName     String? /// e.g. phlebotomist name (G17)
+  assigneePhone    String?
+  preparation      Json? /// checklist items
+  included         Boolean             @default(true) /// vs charged separately (G38)
+  priceMinor       Int?
+  currency         String?             @db.Char(3)
+  referenceCode    String?
+  changePendingAck Boolean             @default(false) /// G40 schedule-change banner
+  orderId          String?             @db.Uuid /// phlebotomy / scan visit
+  providerId       String?             @db.Uuid
+  voyageId         String?             @db.Uuid /// onboard items and excursions
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  guest        Guest               @relation(fields: [guestId], references: [id])
+  order        Order?              @relation(fields: [orderId], references: [id])
+  provider     Provider?           @relation(fields: [providerId], references: [id])
+  voyage       Voyage?             @relation(fields: [voyageId], references: [id])
+  consultation Consultation?
+  changes      AppointmentChange[]
+
+  @@index([guestId, startsAt])
+  @@index([voyageId, startsAt])
+  @@schema("care")
+}
+
+/// Schedule changes made by staff; the guest must acknowledge them (G40).
+model AppointmentChange {
+  id               String    @id @default(uuid(7)) @db.Uuid
+  appointmentId    String    @db.Uuid
+  previousStartsAt DateTime
+  newStartsAt      DateTime
+  previousLocation String?
+  newLocation      String?
+  reason           String? /// administrative wording only (BR-19)
+  changedById      String?   @db.Uuid
+  createdAt        DateTime  @default(now())
+  acknowledgedAt   DateTime?
+
+  appointment Appointment @relation(fields: [appointmentId], references: [id])
+  changedBy   StaffUser?  @relation(fields: [changedById], references: [id])
+
+  @@index([appointmentId])
+  @@schema("care")
+}

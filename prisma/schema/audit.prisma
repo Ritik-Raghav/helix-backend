@@ -1,0 +1,64 @@
+// =============================================================================
+// AUDIT & INTEGRATION: audit trail, transactional outbox, webhook idempotency
+// All three tables are append-only from the application's point of view.
+// =============================================================================
+
+enum OutboxStatus {
+  PENDING
+  PROCESSING
+  SENT
+  FAILED
+
+  @@schema("audit")
+}
+
+/// Who did what to which record. Never contains PHI (metadata is ids only).
+model AuditEvent {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  actorType  ActorType
+  actorId    String?   @db.Uuid
+  action     String /// e.g. "review.approved", "consent.withdrawn", "report.viewed"
+  entityType String
+  entityId   String?   @db.Uuid
+  ipAddress  String?
+  userAgent  String?
+  requestId  String?
+  metadata   Json?
+  occurredAt DateTime  @default(now())
+
+  @@index([entityType, entityId, occurredAt])
+  @@index([actorType, actorId, occurredAt])
+  @@schema("audit")
+}
+
+/// Transactional outbox: written in the same transaction as the business change,
+/// then relayed to providers (lab, scan clinic, ring back office…) with retries.
+model OutboxEvent {
+  id          String       @id @default(uuid(7)) @db.Uuid
+  type        String /// e.g. "setup.paid", "order.status_changed"
+  payload     Json
+  status      OutboxStatus @default(PENDING)
+  attempts    Int          @default(0)
+  availableAt DateTime     @default(now()) /// next retry time
+  processedAt DateTime?
+  lastError   String?
+  createdAt   DateTime     @default(now())
+
+  @@index([status, availableAt])
+  @@schema("audit")
+}
+
+/// Inbound webhook log (Stripe, lab, courier, ring vendor) for idempotency.
+model WebhookEvent {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  source      String /// e.g. "stripe", "synlab", "oura"
+  externalId  String /// provider's event id
+  type        String
+  payload     Json
+  receivedAt  DateTime  @default(now())
+  processedAt DateTime?
+  error       String?
+
+  @@unique([source, externalId])
+  @@schema("audit")
+}
