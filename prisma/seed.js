@@ -2,11 +2,14 @@ import "dotenv/config";
 import { PrismaClient } from "@prisma/client";
 import * as consentsV2_1 from "./seed/consents/v2.1.js";
 import * as questionnaireV0_1 from "./seed/questionnaire/v0.1.js";
+import * as questionnaireV0_2 from "./seed/questionnaire/v0.2.js";
+import * as questionnaireV0_3 from "./seed/questionnaire/v0.3.js";
+import * as questionnaireV0_4 from "./seed/questionnaire/v0.4.js";
 
 const prisma = new PrismaClient();
 
 const CONSENT_VERSIONS = [consentsV2_1];
-const QUESTIONNAIRE_VERSIONS = [questionnaireV0_1];
+const QUESTIONNAIRE_VERSIONS = [questionnaireV0_1, questionnaireV0_2, questionnaireV0_3, questionnaireV0_4];
 
 const FIELDS = ["title", "summary", "body", "required", "sortOrder"];
 

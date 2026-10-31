@@ -25,3 +25,11 @@ export function validateQuery(schema) {
     next();
   };
 }
+
+export function validateParams(schema) {
+  return (req, _res, next) => {
+    const result = schema.safeParse(req.params);
+    if (!result.success) return next(new AppError(404, "NOT_FOUND", "Not found"));
+    next();
+  };
+}

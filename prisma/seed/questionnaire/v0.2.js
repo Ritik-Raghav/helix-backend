@@ -1,0 +1,117 @@
+import { definition as previous } from "./v0.1.js";
+
+export const version = "0.2";
+export const publishedAt = new Date("2026-10-30T19:00:00Z");
+
+const medicalHistory = {
+  id: "medical-history",
+  title: "Medical History",
+  description: "Conditions you have been diagnosed with, your family's health and any past operations.",
+  questions: [
+    {
+      type: "multiChoice",
+      id: "conditions",
+      label: "Have you ever been diagnosed with any of these conditions?",
+      hint: "Select all that apply.",
+      why: "Past and current conditions shape which tests matter most for you and how your results are read.",
+      required: true,
+      options: [
+        { value: "high_blood_pressure", label: "High blood pressure" },
+        { value: "high_cholesterol", label: "High cholesterol" },
+        { value: "prediabetes", label: "Prediabetes" },
+        { value: "type_1_diabetes", label: "Type 1 diabetes" },
+        { value: "type_2_diabetes", label: "Type 2 diabetes" },
+        { value: "heart_disease", label: "Heart disease" },
+        { value: "stroke_tia", label: "Stroke or mini-stroke (TIA)" },
+        { value: "thyroid", label: "Thyroid condition" },
+        { value: "asthma_copd", label: "Asthma or COPD" },
+        { value: "kidney", label: "Kidney disease" },
+        { value: "liver", label: "Liver disease" },
+        { value: "autoimmune", label: "Autoimmune condition" },
+        { value: "cancer", label: "Cancer" },
+        { value: "osteoporosis", label: "Osteoporosis" },
+        { value: "mental_health", label: "Depression or anxiety" },
+        { value: "other", label: "Something else" },
+        { value: "none", label: "None of these", exclusive: true },
+      ],
+    },
+    {
+      type: "shortText",
+      id: "conditionsOther",
+      label: "Which other condition?",
+      required: true,
+      maxLength: 120,
+      showIf: { questionId: "conditions", includes: "other" },
+    },
+    {
+      type: "longText",
+      id: "conditionsDetails",
+      label: "Anything we should know about these conditions?",
+      hint: "For example, when you were diagnosed and how it is managed today.",
+      required: false,
+      maxLength: 1000,
+      showIf: { questionId: "conditions", excludes: "none" },
+    },
+    {
+      type: "multiChoice",
+      id: "familyHistory",
+      label: "Have any close blood relatives had any of these?",
+      hint: "Parents, brothers or sisters. Select all that apply.",
+      why: "Family history can raise the likelihood of some conditions, so your professionals may look at certain results more closely.",
+      required: true,
+      options: [
+        { value: "heart_disease_early", label: "Heart disease before age 60" },
+        { value: "stroke", label: "Stroke" },
+        { value: "type_2_diabetes", label: "Type 2 diabetes" },
+        { value: "high_blood_pressure", label: "High blood pressure" },
+        { value: "high_cholesterol", label: "High cholesterol" },
+        { value: "cancer", label: "Cancer" },
+        { value: "dementia", label: "Dementia" },
+        { value: "osteoporosis", label: "Osteoporosis" },
+        { value: "none_known", label: "None that I know of", exclusive: true },
+        { value: "unknown", label: "I don't know", exclusive: true },
+      ],
+    },
+    {
+      type: "shortText",
+      id: "familyCancerDetails",
+      label: "Which type of cancer, and which relative?",
+      required: false,
+      maxLength: 200,
+      showIf: { questionId: "familyHistory", includes: "cancer" },
+    },
+    {
+      type: "yesNo",
+      id: "hadSurgery",
+      label: "Have you had any operations or surgical procedures?",
+      required: true,
+    },
+    {
+      type: "longText",
+      id: "surgeryDetails",
+      label: "Please list them, with the approximate year",
+      hint: "For example: appendix removed, 2009.",
+      required: true,
+      maxLength: 1000,
+      showIf: { questionId: "hadSurgery", equals: true },
+    },
+    {
+      type: "yesNo",
+      id: "hospitalStays",
+      label: "Have you stayed in hospital overnight in the last five years, other than for an operation?",
+      required: true,
+    },
+    {
+      type: "longText",
+      id: "hospitalStayDetails",
+      label: "What was the reason, and roughly when?",
+      required: false,
+      maxLength: 1000,
+      showIf: { questionId: "hospitalStays", equals: true },
+    },
+  ],
+};
+
+export const definition = {
+  sections: previous.sections.map((section) => (section.id === medicalHistory.id ? medicalHistory : section)),
+};

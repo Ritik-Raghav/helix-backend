@@ -1,10 +1,21 @@
 import { Router } from "express";
-import { getAssessmentDraft, patchAssessmentDraft } from "../controllers/assessment.controller.js";
+import {
+  getAssessmentDraft,
+  patchAssessmentDraft,
+  postAssessmentSubmission,
+  postAssessmentDocument,
+  removeAssessmentDocument,
+} from "../controllers/assessment.controller.js";
 import { getConsentDocument, getConsents, postConsents } from "../controllers/consent.controller.js";
 import { getProgress, putRoute } from "../controllers/onboarding.controller.js";
 import { requireAuth } from "../middleware/requireAuth.js";
-import { validateBody, validateQuery } from "../middleware/validate.js";
-import { assessmentDraftSchema } from "../validators/assessment.validator.js";
+import { uploadSingleFile } from "../middleware/upload.js";
+import { validateBody, validateParams, validateQuery } from "../middleware/validate.js";
+import {
+  assessmentDraftSchema,
+  assessmentSubmitSchema,
+  documentParamsSchema,
+} from "../validators/assessment.validator.js";
 import { consentDocumentQuerySchema, consentSubmissionSchema } from "../validators/consent.validator.js";
 import { routeSchema } from "../validators/onboarding.validator.js";
 
@@ -21,3 +32,10 @@ onboardingRouter.get("/consents/document", validateQuery(consentDocumentQuerySch
 
 onboardingRouter.get("/assessment", getAssessmentDraft);
 onboardingRouter.patch("/assessment", validateBody(assessmentDraftSchema), patchAssessmentDraft);
+onboardingRouter.post("/assessment/submit", validateBody(assessmentSubmitSchema), postAssessmentSubmission);
+onboardingRouter.post("/assessment/documents", uploadSingleFile, postAssessmentDocument);
+onboardingRouter.delete(
+  "/assessment/documents/:documentId",
+  validateParams(documentParamsSchema),
+  removeAssessmentDocument,
+);

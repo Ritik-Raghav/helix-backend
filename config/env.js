@@ -15,6 +15,8 @@ const schema = z.object({
     message: "OTP verification is not implemented yet; keep CONTACT_VERIFICATION_ENABLED=false",
   }),
   SIGN_UP_RATE_LIMIT_PER_HOUR: z.coerce.number().int().positive().default(10),
+  STORAGE_DIR: z.string().min(1).default("storage"),
+  MAX_UPLOAD_MB: z.coerce.number().int().positive().max(50).default(20),
   DATA_ENCRYPTION_KEY: z
     .string()
     .refine((value) => Buffer.from(value, "base64").length === 32, {
