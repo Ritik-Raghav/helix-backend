@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { PrismaClient } from "@prisma/client";
 import * as consentsV2_1 from "./seed/consents/v2.1.js";
+import { providers } from "./seed/providers.js";
 import * as questionnaireV0_1 from "./seed/questionnaire/v0.1.js";
 import * as questionnaireV0_2 from "./seed/questionnaire/v0.2.js";
 import * as questionnaireV0_3 from "./seed/questionnaire/v0.3.js";
@@ -63,9 +64,23 @@ async function seedQuestionnaireTemplates() {
   }
 }
 
+async function seedProviders() {
+  for (const provider of providers) {
+    const existing = await prisma.provider.findFirst({ where: { integrationKey: provider.integrationKey } });
+    if (existing) {
+      await prisma.provider.update({ where: { id: existing.id }, data: provider });
+    } else {
+      await prisma.provider.create({ data: provider });
+      console.log(`  + provider ${provider.name}`);
+    }
+  }
+  console.log(`Providers: up to date (${providers.length})`);
+}
+
 try {
   await seedConsents();
   await seedQuestionnaireTemplates();
+  await seedProviders();
 } finally {
   await prisma.$disconnect();
 }

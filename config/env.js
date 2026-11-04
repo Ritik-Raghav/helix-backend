@@ -22,6 +22,9 @@ const schema = z.object({
     .refine((value) => Buffer.from(value, "base64").length === 32, {
       message: "must be 32 random bytes, base64-encoded (openssl rand -base64 32)",
     }),
+  HURDLE_API_BASE_URL: z.string().url().default("https://api.sandbox.hurdle.bio"),
+  HURDLE_API_KEY: z.string().min(1),
+  HURDLE_BLOOD_TEST_PRODUCT_CODE: z.string().min(1).default("C1BLP00300"),
 });
 
 const parsed = schema.safeParse(process.env);
