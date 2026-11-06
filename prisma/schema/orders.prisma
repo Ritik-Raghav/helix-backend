@@ -141,6 +141,8 @@ model OrderStatusEvent {
 model BloodTestDetails {
   orderId           String    @id @db.Uuid
   productCode       String? /// laboratory's product code, e.g. Hurdle "C1BLP00300"
+  labKitId          String? /// laboratory kit id once dispatched, e.g. Hurdle "WYMI8662"
+  labTestId         String? /// laboratory test id once the kit is registered
   panelName         String /// e.g. "Standard Complete Blood Profile"
   biomarkers        String[] /// included panels (Q-11)
   preferredFrom     DateTime? @db.Date

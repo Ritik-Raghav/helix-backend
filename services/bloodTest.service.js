@@ -1,7 +1,7 @@
-import { randomInt } from "node:crypto";
 import { env } from "../config/env.js";
 import { AppError } from "../lib/errors.js";
 import { getProduct } from "../lib/hurdle.js";
+import { uniqueOrderReference } from "../lib/orderReference.js";
 import prisma from "../lib/prisma.js";
 import { collectionFor, toBloodTestPanel, toDbTimeSlot } from "../utils/bloodTest.mapper.js";
 
@@ -10,7 +10,7 @@ const EARLIEST_VISIT_DAYS = 3;
 const LONGEST_WINDOW_DAYS = 14;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-const orderInclude = { address: true, bloodTestDetails: true };
+const orderInclude = { address: true, bloodTestDetails: true, reports: { select: { id: true } } };
 
 let cachedProduct = null;
 
@@ -36,13 +36,6 @@ export function findBloodTestOrder(guestId, db = prisma) {
     orderBy: { createdAt: "desc" },
     include: orderInclude,
   });
-}
-
-async function uniqueReferenceCode(tx) {
-  for (;;) {
-    const referenceCode = `HLX-BT-${randomInt(10_000, 100_000)}`;
-    if (!(await tx.order.findUnique({ where: { referenceCode }, select: { id: true } }))) return referenceCode;
-  }
 }
 
 function assertVisitPreferences(panel, { preferredWindow, preferredTimeSlot }) {
@@ -137,7 +130,7 @@ export async function saveBloodTestRequest(guest, input, { ipAddress, userAgent 
           status: "DRAFT",
           providerId: provider?.id ?? null,
           addressId,
-          referenceCode: await uniqueReferenceCode(tx),
+          referenceCode: await uniqueOrderReference(tx, "BT"),
           title: panel.name,
           included: true,
           bloodTestDetails: { create: details },

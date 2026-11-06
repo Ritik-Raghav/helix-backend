@@ -18,7 +18,8 @@
     "db:erd": "node scripts/generate-erd.mjs",
     "db:erd:render": "node scripts/generate-erd.mjs && ./scripts/render-erd.sh",
     "postinstall": "prisma generate",
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "hurdle:webhooks": "node --env-file=.env scripts/hurdle-webhooks.mjs"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",

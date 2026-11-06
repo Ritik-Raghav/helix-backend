@@ -25,6 +25,7 @@ const schema = z.object({
   HURDLE_API_BASE_URL: z.string().url().default("https://api.sandbox.hurdle.bio"),
   HURDLE_API_KEY: z.string().min(1),
   HURDLE_BLOOD_TEST_PRODUCT_CODE: z.string().min(1).default("C1BLP00300"),
+  HURDLE_WEBHOOK_SECRET: z.string().min(32, "must be at least 32 characters (openssl rand -hex 32)").optional(),
 });
 
 const parsed = schema.safeParse(process.env);

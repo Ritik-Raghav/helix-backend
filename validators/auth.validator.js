@@ -15,3 +15,8 @@ export const signUpSchema = z.object({
     canReceiveMedication: mustConfirm("Please confirm you can receive deliveries at your address."),
   }),
 });
+
+export const signInSchema = z.object({
+  email: z.string().trim().toLowerCase().pipe(z.email("Please enter a valid email address.")),
+  password: z.string().min(1, "Please enter your password.").max(200),
+});

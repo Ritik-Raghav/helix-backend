@@ -23,3 +23,9 @@ export function groupBiomarkers(biomarkers) {
   const order = [...GROUPS.map((group) => group.id), OTHER.id];
   return [...groups.values()].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
 }
+
+export function groupFor(code) {
+  return groupByCode.get(code) ?? OTHER;
+}
+
+export const GROUP_ORDER = [...GROUPS.map((group) => group.id), OTHER.id];

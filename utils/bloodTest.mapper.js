@@ -1,3 +1,4 @@
+import { toAddress } from "./address.mapper.js";
 import { groupBiomarkers } from "./biomarkerGroups.js";
 
 const COLLECTION = { NONE: "self", MOBILE: "home_visit" };
@@ -51,19 +52,13 @@ export function toBloodTestPanel(product) {
 
 export function toBloodTestRequest(order) {
   if (!order) return null;
-  const { address, bloodTestDetails: details } = order;
+  const { bloodTestDetails: details } = order;
   return {
     reference: order.referenceCode,
     status: order.status.toLowerCase(),
-    address: address && {
-      line1: address.line1,
-      line2: address.line2,
-      city: address.city,
-      region: address.region,
-      postcode: address.postcode,
-      countryCode: address.countryCode,
-      accessNotes: address.accessNotes,
-    },
+    panelName: details?.panelName ?? order.title,
+    labOrderNumber: order.externalRef,
+    address: toAddress(order.address),
     preferredWindow:
       details?.preferredFrom && details?.preferredTo
         ? { from: isoDate(details.preferredFrom), to: isoDate(details.preferredTo) }

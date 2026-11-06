@@ -6,8 +6,9 @@ import {
   postAssessmentDocument,
   removeAssessmentDocument,
 } from "../controllers/assessment.controller.js";
+import { getCheckoutSummary, postCheckout } from "../controllers/checkout.controller.js";
 import { getConsentDocument, getConsents, postConsents } from "../controllers/consent.controller.js";
-import { getBloodTest, putBloodTest } from "../controllers/diagnostics.controller.js";
+import { getBloodTest, getRing, putBloodTest, putRing } from "../controllers/diagnostics.controller.js";
 import { getProgress, putRoute } from "../controllers/onboarding.controller.js";
 import { requireAuth } from "../middleware/requireAuth.js";
 import { uploadSingleFile } from "../middleware/upload.js";
@@ -18,7 +19,7 @@ import {
   documentParamsSchema,
 } from "../validators/assessment.validator.js";
 import { consentDocumentQuerySchema, consentSubmissionSchema } from "../validators/consent.validator.js";
-import { bloodTestRequestSchema } from "../validators/diagnostics.validator.js";
+import { bloodTestRequestSchema, ringOrderSchema } from "../validators/diagnostics.validator.js";
 import { routeSchema } from "../validators/onboarding.validator.js";
 
 export const onboardingRouter = Router();
@@ -44,3 +45,8 @@ onboardingRouter.delete(
 
 onboardingRouter.get("/diagnostics/blood-test", getBloodTest);
 onboardingRouter.put("/diagnostics/blood-test", validateBody(bloodTestRequestSchema), putBloodTest);
+onboardingRouter.get("/diagnostics/ring", getRing);
+onboardingRouter.put("/diagnostics/ring", validateBody(ringOrderSchema), putRing);
+
+onboardingRouter.get("/checkout", getCheckoutSummary);
+onboardingRouter.post("/checkout", postCheckout);

@@ -2,10 +2,10 @@ import { Prisma } from "@prisma/client";
 import { env } from "../config/env.js";
 import { SUPPORTED_COUNTRIES } from "../config/supportedCountries.js";
 import { AppError } from "../lib/errors.js";
-import { hashPassword, isStrongEnough } from "../lib/password.js";
+import { hashPassword, isStrongEnough, verifyPassword } from "../lib/password.js";
 import { toE164 } from "../lib/phone.js";
 import prisma from "../lib/prisma.js";
-import { createSession } from "../lib/session.js";
+import { createSession, revokeSession } from "../lib/session.js";
 
 const MIN_AGE = 18;
 const MAX_AGE = 120;
@@ -97,4 +97,79 @@ export async function registerGuest(input, { ipAddress, userAgent }) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") throw emailTaken();
     throw error;
   }
+}
+
+const MAX_FAILED_SIGN_INS = 5;
+const LOCK_MINUTES = 15;
+
+let timingHash;
+const dummyHash = () => (timingHash ??= hashPassword("helix-timing-equaliser"));
+
+const invalidCredentials = () =>
+  new AppError(401, "INVALID_CREDENTIALS", "The email or password you entered is incorrect.");
+
+export async function signIn({ email, password }, { ipAddress, userAgent, previousToken }) {
+  const guest = await prisma.guest.findUnique({ where: { email } });
+
+  if (!guest || guest.deletedAt) {
+    await verifyPassword(await dummyHash(), password).catch(() => false);
+    throw invalidCredentials();
+  }
+
+  const now = new Date();
+  if (guest.status === "LOCKED" || (guest.lockedUntil && guest.lockedUntil > now)) {
+    throw new AppError(423, "ACCOUNT_LOCKED", "Your account is temporarily locked. Please contact the Concierge Desk.");
+  }
+
+  const valid = await verifyPassword(guest.passwordHash, password).catch(() => false);
+  if (!valid) {
+    const failures = guest.failedLoginCount + 1;
+    const locked = failures >= MAX_FAILED_SIGN_INS;
+    await prisma.guest.update({
+      where: { id: guest.id },
+      data: {
+        failedLoginCount: locked ? 0 : failures,
+        lockedUntil: locked ? new Date(now.getTime() + LOCK_MINUTES * 60 * 1000) : guest.lockedUntil,
+      },
+    });
+    await prisma.auditEvent.create({
+      data: {
+        actorType: "GUEST",
+        actorId: guest.id,
+        action: locked ? "auth.locked" : "auth.sign_in_failed",
+        entityType: "Guest",
+        entityId: guest.id,
+        ipAddress,
+        userAgent,
+      },
+    });
+    throw invalidCredentials();
+  }
+
+  if (guest.status !== "ACTIVE") throw invalidCredentials();
+
+  return prisma.$transaction(async (tx) => {
+    await revokeSession(tx, previousToken);
+    const updated = await tx.guest.update({
+      where: { id: guest.id },
+      data: { failedLoginCount: 0, lockedUntil: null },
+    });
+    const session = await createSession(tx, { guestId: guest.id, ipAddress, userAgent });
+    await tx.auditEvent.create({
+      data: {
+        actorType: "GUEST",
+        actorId: guest.id,
+        action: "auth.signed_in",
+        entityType: "Guest",
+        entityId: guest.id,
+        ipAddress,
+        userAgent,
+      },
+    });
+    return { guest: updated, session };
+  });
+}
+
+export async function signOut(token) {
+  await revokeSession(prisma, token);
 }

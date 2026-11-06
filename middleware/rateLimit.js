@@ -8,3 +8,22 @@ export const signUpLimiter = rateLimit({
   legacyHeaders: false,
   message: { error: "Too many attempts. Please try again later.", code: "RATE_LIMITED" },
 });
+
+const tooManySignIns = { error: "Too many attempts. Please wait a moment before trying again.", code: "RATE_LIMITED" };
+
+export const signInIpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: tooManySignIns,
+});
+
+export const signInEmailLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 5,
+  standardHeaders: false,
+  legacyHeaders: false,
+  keyGenerator: (req) => `sign-in:${String(req.body?.email ?? "").trim().toLowerCase()}`,
+  message: tooManySignIns,
+});

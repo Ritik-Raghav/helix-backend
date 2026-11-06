@@ -5,4 +5,9 @@ export const providers = [
     name: "Hurdle",
     countryCode: "GB",
   },
+  {
+    integrationKey: "helix-back-office",
+    type: "HELIX_BACK_OFFICE",
+    name: "HELIX Back Office",
+  },
 ];
