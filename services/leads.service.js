@@ -11,7 +11,7 @@ export async function recordLead(lead, { ipAddress, userAgent }) {
     data: {
       fullName: lead.fullName,
       email: lead.email,
-      phone: lead.phone ?? null,
+      phone: lead.phone,
       source: lead.source,
       assessmentEnc: encryptJson({ profile: lead.profile, answers: lead.answers }),
       consentVersion: lead.consentVersion,
