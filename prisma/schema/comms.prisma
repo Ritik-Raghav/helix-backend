@@ -156,3 +156,25 @@ model PushSubscription {
 
   @@schema("comms")
 }
+
+/// Enquiry from a public landing page. Not a guest: no account exists yet.
+/// `assessmentEnc` holds the discovery profile and answers, which are health-related.
+model Lead {
+  id                 String    @id @default(uuid(7)) @db.Uuid
+  fullName           String
+  email              String
+  phone              String?
+  source             String /// landing page, e.g. "rhine-assessment"
+  assessmentEnc      Bytes
+  consentVersion     String /// wording shown on the landing page, see API-SPEC §4.23
+  contactConsentAt   DateTime
+  marketingConsentAt DateTime?
+  utm                Json?
+  ipAddress          String?
+  userAgent          String?
+  createdAt          DateTime  @default(now())
+
+  @@index([email])
+  @@index([createdAt(sort: Desc)])
+  @@schema("comms")
+}

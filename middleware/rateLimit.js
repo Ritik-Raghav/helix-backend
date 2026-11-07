@@ -27,3 +27,22 @@ export const signInEmailLimiter = rateLimit({
   keyGenerator: (req) => `sign-in:${String(req.body?.email ?? "").trim().toLowerCase()}`,
   message: tooManySignIns,
 });
+
+const tooManyLeads = { error: "Too many attempts. Please try again later.", code: "RATE_LIMITED" };
+
+export const leadIpLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 30,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: tooManyLeads,
+});
+
+export const leadEmailLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 5,
+  standardHeaders: false,
+  legacyHeaders: false,
+  keyGenerator: (req) => `lead:${req.body.email}`,
+  message: tooManyLeads,
+});
