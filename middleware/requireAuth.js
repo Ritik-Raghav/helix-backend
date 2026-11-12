@@ -1,9 +1,9 @@
 import { AppError } from "../lib/errors.js";
 import prisma from "../lib/prisma.js";
-import { findLiveSession, SESSION_COOKIE } from "../lib/session.js";
+import { findLiveSession, readSessionToken } from "../lib/session.js";
 
 export async function requireAuth(req, _res, next) {
-  const session = await findLiveSession(prisma, req.cookies?.[SESSION_COOKIE]);
+  const session = await findLiveSession(prisma, readSessionToken(req));
 
   if (!session) {
     throw new AppError(401, "UNAUTHENTICATED", "Please sign in to continue.");

@@ -11,6 +11,7 @@ const schema = z.object({
   DATABASE_URL: z.string().min(1),
   FRONTEND_ORIGIN: z.string().url().default("http://localhost:5173"),
   SESSION_TTL_HOURS: z.coerce.number().int().positive().default(12),
+  APP_SESSION_TTL_DAYS: z.coerce.number().int().positive().max(90).default(30),
   CONTACT_VERIFICATION_ENABLED: booleanFlag.refine((enabled) => !enabled, {
     message: "OTP verification is not implemented yet; keep CONTACT_VERIFICATION_ENABLED=false",
   }),

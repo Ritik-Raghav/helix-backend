@@ -5,7 +5,7 @@ import { AppError } from "../lib/errors.js";
 import { hashPassword, isStrongEnough, verifyPassword } from "../lib/password.js";
 import { toE164 } from "../lib/phone.js";
 import prisma from "../lib/prisma.js";
-import { createSession, revokeSession } from "../lib/session.js";
+import { createSession, revokeSession, WEB_SESSION_HOURS } from "../lib/session.js";
 
 const MIN_AGE = 18;
 const MAX_AGE = 120;
@@ -43,7 +43,7 @@ function checkEligibility({ dateOfBirth, countryOfResidence, phone, password }) 
 const emailTaken = () =>
   new AppError(409, "EMAIL_TAKEN", "An account already exists with this email.", { field: "email" });
 
-export async function registerGuest(input, { ipAddress, userAgent }) {
+export async function registerGuest(input, { ipAddress, userAgent, lifetimeHours = WEB_SESSION_HOURS, client = "web" }) {
   const { dob, phoneE164 } = checkEligibility(input);
 
   const existing = await prisma.guest.findUnique({ where: { email: input.email }, select: { id: true } });
@@ -76,6 +76,7 @@ export async function registerGuest(input, { ipAddress, userAgent }) {
         verifiedOnly: verificationRequired,
         ipAddress,
         userAgent,
+        lifetimeHours,
       });
 
       await tx.auditEvent.create({
@@ -87,7 +88,7 @@ export async function registerGuest(input, { ipAddress, userAgent }) {
           entityId: guest.id,
           ipAddress,
           userAgent,
-          metadata: { countryCode: guest.countryCode, verificationRequired },
+          metadata: { countryCode: guest.countryCode, verificationRequired, client },
         },
       });
 
@@ -108,7 +109,10 @@ const dummyHash = () => (timingHash ??= hashPassword("helix-timing-equaliser"));
 const invalidCredentials = () =>
   new AppError(401, "INVALID_CREDENTIALS", "The email or password you entered is incorrect.");
 
-export async function signIn({ email, password }, { ipAddress, userAgent, previousToken }) {
+export async function signIn(
+  { email, password },
+  { ipAddress, userAgent, previousToken, lifetimeHours = WEB_SESSION_HOURS, client = "web" },
+) {
   const guest = await prisma.guest.findUnique({ where: { email } });
 
   if (!guest || guest.deletedAt) {
@@ -154,7 +158,7 @@ export async function signIn({ email, password }, { ipAddress, userAgent, previo
       where: { id: guest.id },
       data: { failedLoginCount: 0, lockedUntil: null },
     });
-    const session = await createSession(tx, { guestId: guest.id, ipAddress, userAgent });
+    const session = await createSession(tx, { guestId: guest.id, ipAddress, userAgent, lifetimeHours });
     await tx.auditEvent.create({
       data: {
         actorType: "GUEST",
@@ -164,6 +168,7 @@ export async function signIn({ email, password }, { ipAddress, userAgent, previo
         entityId: guest.id,
         ipAddress,
         userAgent,
+        metadata: { client },
       },
     });
     return { guest: updated, session };
