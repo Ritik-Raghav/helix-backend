@@ -25,10 +25,10 @@ function checkEligibility({ dateOfBirth, countryOfResidence, phone, password }) 
     throw new AppError(400, "INVALID_DATE_OF_BIRTH", "Please enter a valid date of birth.", { field: "dateOfBirth" });
   }
   if (age < MIN_AGE) {
-    throw new AppError(400, "UNDERAGE", "You must be 18 or older to join HELIX.", { field: "dateOfBirth" });
+    throw new AppError(400, "UNDERAGE", "You must be 18 or older to join HELIXA.", { field: "dateOfBirth" });
   }
   if (!SUPPORTED_COUNTRIES.has(countryOfResidence)) {
-    throw new AppError(400, "COUNTRY_NOT_SUPPORTED", "HELIX is not yet available in this country.", { field: "country" });
+    throw new AppError(400, "COUNTRY_NOT_SUPPORTED", "HELIXA is not yet available in this country.", { field: "country" });
   }
   const phoneE164 = toE164(phone);
   if (!phoneE164) {
@@ -104,7 +104,7 @@ const MAX_FAILED_SIGN_INS = 5;
 const LOCK_MINUTES = 15;
 
 let timingHash;
-const dummyHash = () => (timingHash ??= hashPassword("helix-timing-equaliser"));
+const dummyHash = () => (timingHash ??= hashPassword("helixa-timing-equaliser"));
 
 const invalidCredentials = () =>
   new AppError(401, "INVALID_CREDENTIALS", "The email or password you entered is incorrect.");

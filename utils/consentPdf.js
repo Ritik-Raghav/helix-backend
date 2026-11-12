@@ -13,11 +13,11 @@ export function writeConsentPdf(stream, documents, { guestName } = {}) {
   const pdf = new PDFDocument({
     size: "A4",
     margins: { top: 64, bottom: 64, left: 64, right: 64 },
-    info: { Title: `HELIX consent, version ${version}`, Author: "HELIX Longevity Ltd" },
+    info: { Title: `HELIXA consent, version ${version}`, Author: "HELIXA Longevity Ltd" },
   });
   pdf.pipe(stream);
 
-  pdf.font("Times-Roman").fontSize(26).fillColor(TEAL).text("H E L I X", { characterSpacing: 2 });
+  pdf.font("Times-Roman").fontSize(26).fillColor(TEAL).text("H E L I X A", { characterSpacing: 2 });
   pdf.moveDown(0.2).font("Helvetica").fontSize(8).fillColor(MUTED).text("PREVENTIVE MEDICINE & LONGEVITY", { characterSpacing: 1.5 });
   pdf.moveDown(1.2).moveTo(64, pdf.y).lineTo(140, pdf.y).lineWidth(1).strokeColor(GOLD).stroke();
 
@@ -40,7 +40,7 @@ export function writeConsentPdf(stream, documents, { guestName } = {}) {
 
   pdf.moveDown(2).font("Helvetica").fontSize(8.5).fillColor(MUTED).text(
     "You can withdraw optional consents at any time from your profile. Withdrawing consent never deletes the reports already in your record. " +
-      "HELIX does not provide emergency care. In an emergency, call your local emergency number.",
+      "HELIXA does not provide emergency care. In an emergency, call your local emergency number.",
     { lineGap: 2 },
   );
 

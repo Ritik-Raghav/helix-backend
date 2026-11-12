@@ -50,7 +50,7 @@ enum DeliveryStatus {
   @@schema("comms")
 }
 
-/// Conversation between a guest and authorised HELIX staff.
+/// Conversation between a guest and authorised HELIXA staff.
 model MessageThread {
   id              String      @id @default(uuid(7)) @db.Uuid
   guestId         String      @db.Uuid
@@ -95,7 +95,7 @@ model Notification {
   guestId        String               @db.Uuid
   category       NotificationCategory
   type           String /// e.g. "order.kit_dispatched", "finding.urgent"
-  title          String /// generic, e.g. "You have a new message in HELIX"
+  title          String /// generic, e.g. "You have a new message in HELIXA"
   payload        Json /// entity ids for the deep link, no clinical details
   deepLink       String
   requiresAck    Boolean              @default(false) /// urgent findings, schedule changes

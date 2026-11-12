@@ -93,7 +93,7 @@ async function processEvent(event, payload) {
     where: { externalRef: payload.orderNumber, type: "BLOOD_TEST" },
     select: { id: true, guestId: true, providerId: true, guest: { select: { timezone: true } } },
   });
-  if (!order) return finish(event.id, "No HELIX order for this order number");
+  if (!order) return finish(event.id, "No HELIXA order for this order number");
 
   await EVENT_HANDLERS[payload.eventType]?.(order, payload, event.receivedAt);
 

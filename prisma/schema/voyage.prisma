@@ -42,7 +42,7 @@ enum BlueprintStatus {
 model Voyage {
   id              String       @id @default(uuid(7)) @db.Uuid
   name            String /// e.g. "Lisbon to Athens"
-  shipName        String /// e.g. "HELIX Serenity"
+  shipName        String /// e.g. "HELIXA Serenity"
   status          VoyageStatus @default(SCHEDULED)
   embarkPort      String
   disembarkPort   String

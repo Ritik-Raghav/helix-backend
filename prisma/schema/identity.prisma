@@ -98,7 +98,7 @@ enum AccountRequestType {
   @@schema("identity")
 }
 
-/// A HELIX guest (patient). The central entity: almost everything hangs off it.
+/// A HELIXA guest (patient). The central entity: almost everything hangs off it.
 model Guest {
   id                     String           @id @default(uuid(7)) @db.Uuid
   email                  String           @unique /// stored lower-cased and trimmed
@@ -268,7 +268,7 @@ model PasswordResetToken {
   @@schema("identity")
 }
 
-/// HELIX staff: clinicians, practitioners, operations, support (admin console).
+/// HELIXA staff: clinicians, practitioners, operations, support (admin console).
 model StaffUser {
   id          String    @id @default(uuid(7)) @db.Uuid
   email       String    @unique

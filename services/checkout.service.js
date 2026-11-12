@@ -72,7 +72,7 @@ export async function completeCheckout(guest, { ipAddress, userAgent }) {
       });
     }
     if (ring.status === "DRAFT") {
-      await tx.order.update({ where: { id: ring.id }, data: markOrdered(orderedAt, "Awaiting dispatch by HELIX") });
+      await tx.order.update({ where: { id: ring.id }, data: markOrdered(orderedAt, "Awaiting dispatch by HELIXA") });
     }
 
     const afterDiagnostics = { ...guest, ...progressAfterCompleting(guest, "DIAGNOSTICS") };

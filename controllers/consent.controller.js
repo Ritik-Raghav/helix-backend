@@ -18,7 +18,7 @@ export async function postConsents(req, res) {
 export async function getConsentDocument(req, res) {
   const documents = await getDocumentsForCopy(req.validatedQuery.version);
   res.setHeader("Content-Type", "application/pdf");
-  res.setHeader("Content-Disposition", `attachment; filename="helix-consent-v${documents[0].version}.pdf"`);
+  res.setHeader("Content-Disposition", `attachment; filename="helixa-consent-v${documents[0].version}.pdf"`);
   res.setHeader("Cache-Control", "private, no-store");
   writeConsentPdf(res, documents, { guestName: req.guest.fullName });
 }

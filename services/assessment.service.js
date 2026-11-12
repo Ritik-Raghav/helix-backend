@@ -7,6 +7,7 @@ import {
   incompleteSections,
   isAnswerQuestion,
   isValidValue,
+  forRoute,
   keepVisibleAnswers,
   missingRequired,
   triggeredSafetyRules,
@@ -23,6 +24,8 @@ async function publishedTemplate() {
   if (!template) throw new AppError(503, "ASSESSMENT_UNAVAILABLE", "The health assessment is not available right now.");
   return template;
 }
+
+const forGuest = (template, guest) => ({ ...template, definition: forRoute(template.definition, guest.route) });
 
 async function findQuestionnaire(guestId) {
   return prisma.questionnaire.findUnique({ where: { guestId }, include: { template: true } });
@@ -54,12 +57,12 @@ function compatibleAnswers(definition, answers) {
   return keepVisibleAnswers(definition, Object.fromEntries(valid));
 }
 
-async function upgradeToLatestTemplate(questionnaire) {
+async function upgradeToLatestTemplate(questionnaire, guest) {
   if (!questionnaire || !EDITABLE_STATUSES.has(questionnaire.status)) return questionnaire;
   const latest = await publishedTemplate();
   if (latest.id === questionnaire.templateId) return questionnaire;
 
-  const { definition } = latest;
+  const { definition } = forGuest(latest, guest);
   const previous = questionnaire.template.definition;
   const answers = compatibleAnswers(definition, questionnaire.answersEnc ? decryptJson(questionnaire.answersEnc) : {});
   const stillExisting = questionnaire.completedSections.filter((id) => sectionPosition(definition, id) > 0);
@@ -80,7 +83,7 @@ async function upgradeToLatestTemplate(questionnaire) {
 }
 
 export async function ensureQuestionnaire(guest) {
-  const existing = await upgradeToLatestTemplate(await findQuestionnaire(guest.id));
+  const existing = await upgradeToLatestTemplate(await findQuestionnaire(guest.id), guest);
   if (existing) return existing;
   const template = await publishedTemplate();
   return prisma.questionnaire.create({
@@ -90,8 +93,8 @@ export async function ensureQuestionnaire(guest) {
 }
 
 export async function getAssessment(guest) {
-  const questionnaire = await upgradeToLatestTemplate(await findQuestionnaire(guest.id));
-  const template = questionnaire?.template ?? (await publishedTemplate());
+  const questionnaire = await upgradeToLatestTemplate(await findQuestionnaire(guest.id), guest);
+  const template = forGuest(questionnaire?.template ?? (await publishedTemplate()), guest);
 
   return {
     template,
@@ -127,13 +130,13 @@ function finishedSections(definition, requested, answers) {
 }
 
 async function editableDraft(guest, templateVersion) {
-  const existing = await upgradeToLatestTemplate(await findQuestionnaire(guest.id));
+  const existing = await upgradeToLatestTemplate(await findQuestionnaire(guest.id), guest);
 
   if (existing && !EDITABLE_STATUSES.has(existing.status)) {
     throw new AppError(409, "ASSESSMENT_SUBMITTED", "Your assessment has been submitted. Changes are made as amendments.");
   }
 
-  const template = existing?.template ?? (await publishedTemplate());
+  const template = forGuest(existing?.template ?? (await publishedTemplate()), guest);
   if (template.version !== templateVersion) {
     throw new AppError(409, "TEMPLATE_OUTDATED", "The assessment has been updated. Please refresh to continue.");
   }

@@ -204,7 +204,7 @@ model Formulation {
   guestId                 String                  @db.Uuid
   programmeId             String?                 @db.Uuid
   practitionerId          String                  @db.Uuid
-  makerId                 String?                 @db.Uuid /// HELIX Labs or partner
+  makerId                 String?                 @db.Uuid /// HELIXA Labs or partner
   orderId                 String                  @unique @db.Uuid
   name                    String /// e.g. "Rasayana Vitality Blend"
   description             String?

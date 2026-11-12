@@ -5,7 +5,7 @@ import prisma from "../lib/prisma.js";
 import { findBloodTestOrder } from "./bloodTest.service.js";
 
 export const RING_SIZES = [6, 7, 8, 9, 10, 11, 12, 13];
-const RING_TITLE = "HELIX Monitoring Ring";
+const RING_TITLE = "HELIXA Monitoring Ring";
 const RING_VENDOR = "MOYOUNG";
 
 const orderInclude = { address: true, ringDetails: true };

@@ -7,11 +7,13 @@ import * as questionnaireV0_1 from "./seed/questionnaire/v0.1.js";
 import * as questionnaireV0_2 from "./seed/questionnaire/v0.2.js";
 import * as questionnaireV0_3 from "./seed/questionnaire/v0.3.js";
 import * as questionnaireV0_4 from "./seed/questionnaire/v0.4.js";
+import * as questionnaireV0_5 from "./seed/questionnaire/v0.5.js";
+import * as questionnaireV0_6 from "./seed/questionnaire/v0.6.js";
 
 const prisma = new PrismaClient();
 
 const CONSENT_VERSIONS = [consentsV2_1, consentsV2_2];
-const QUESTIONNAIRE_VERSIONS = [questionnaireV0_1, questionnaireV0_2, questionnaireV0_3, questionnaireV0_4];
+const QUESTIONNAIRE_VERSIONS = [questionnaireV0_1, questionnaireV0_2, questionnaireV0_3, questionnaireV0_4, questionnaireV0_5, questionnaireV0_6];
 
 const FIELDS = ["title", "summary", "body", "required", "sortOrder"];
 

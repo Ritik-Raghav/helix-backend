@@ -1,6 +1,6 @@
 const MEASUREMENT_RANGES = { height: [100, 250], weight: [30, 300] };
 const DEFAULT_TEXT_LIMIT = 500;
-const NON_ANSWER_TYPES = new Set(["registrationSummary", "documentUpload"]);
+const NON_ANSWER_TYPES = new Set(["registrationSummary", "documentUpload", "heading"]);
 const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 
 export function isAnswerQuestion(question) {
@@ -16,7 +16,7 @@ export function answerableSections(definition) {
 }
 
 export function isVisible(question, answers) {
-  if (!isAnswerQuestion(question) || !question.showIf) return true;
+  if (!question.showIf) return true;
   const { questionId, equals, includes, excludes } = question.showIf;
   const value = answers[questionId] ?? null;
   if (includes !== undefined) return Array.isArray(value) && value.includes(includes);
@@ -122,16 +122,37 @@ function withoutEmptyItems(question, value) {
   return value.filter((item) => Object.values(item).some(isFilled));
 }
 
+function visibleOnly(definition, answers) {
+  const visible = new Set(definition.sections.flatMap((s) => answerableQuestions(s, answers).map((q) => q.id)));
+  return Object.fromEntries(Object.entries(answers).filter(([id]) => visible.has(id)));
+}
+
+export function settleAnswers(definition, answers) {
+  let settled = answers;
+  for (;;) {
+    const next = visibleOnly(definition, settled);
+    if (Object.keys(next).length === Object.keys(settled).length) return settled;
+    settled = next;
+  }
+}
+
 export function keepVisibleAnswers(definition, answers) {
-  const visible = new Map(
-    definition.sections.flatMap((s) => answerableQuestions(s, answers).map((q) => [q.id, q])),
-  );
+  const questions = new Map(allQuestions(definition).map((q) => [q.id, q]));
   return Object.fromEntries(
-    Object.entries(answers)
-      .filter(([id]) => visible.has(id))
-      .map(([id, value]) => [id, withoutEmptyItems(visible.get(id), value)])
+    Object.entries(settleAnswers(definition, answers))
+      .map(([id, value]) => [id, withoutEmptyItems(questions.get(id), value)])
       .filter(([, value]) => hasAnswer(value)),
   );
+}
+
+export function forRoute(definition, route) {
+  return {
+    ...definition,
+    sections: definition.sections.map((section) => ({
+      ...section,
+      questions: section.questions.filter((q) => !q.routes || q.routes.includes(route)),
+    })),
+  };
 }
 
 function matchesRule(rule, answers) {

@@ -1,5 +1,5 @@
 // =============================================================================
-// HELIX database: base configuration
+// HELIXA database: base configuration
 // -----------------------------------------------------------------------------
 // The schema is split by domain (one file per area). Visual ERD: ../../docs/database/
 //
