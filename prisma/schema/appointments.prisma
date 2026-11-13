@@ -90,3 +90,38 @@ model AppointmentChange {
   @@index([appointmentId])
   @@schema("care")
 }
+
+/// Weekly consultation hours, in the practitioner's own time zone (Q-16).
+/// weekday: 1 = Monday … 7 = Sunday (ISO). Minutes are counted from local midnight.
+model PractitionerAvailability {
+  id          String    @id @default(uuid(7)) @db.Uuid
+  staffId     String    @db.Uuid
+  weekday     Int       @db.SmallInt
+  startMinute Int       @db.SmallInt
+  endMinute   Int       @db.SmallInt
+  timezone    String
+  validFrom   DateTime? @db.Date
+  validUntil  DateTime? @db.Date
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  staff StaffUser @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@index([staffId, weekday])
+  @@schema("care")
+}
+
+/// Leave, training or any block when a practitioner can't take consultations.
+model PractitionerTimeOff {
+  id        String   @id @default(uuid(7)) @db.Uuid
+  staffId   String   @db.Uuid
+  startsAt  DateTime
+  endsAt    DateTime
+  reason    String?
+  createdAt DateTime @default(now())
+
+  staff StaffUser @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@index([staffId, startsAt])
+  @@schema("care")
+}

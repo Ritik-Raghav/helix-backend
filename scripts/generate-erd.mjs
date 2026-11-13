@@ -26,7 +26,7 @@ const CARE_AREAS = {
   },
   'care-orders': {
     title: 'Care: orders & appointments',
-    models: ['Order', 'OrderStatusEvent', 'BloodTestDetails', 'ScanDetails', 'RingOrderDetails', 'Shipment', 'Appointment', 'AppointmentChange'],
+    models: ['Order', 'OrderStatusEvent', 'BloodTestDetails', 'ScanDetails', 'RingOrderDetails', 'Shipment', 'Appointment', 'AppointmentChange', 'PractitionerAvailability', 'PractitionerTimeOff'],
   },
   'care-results': {
     title: 'Care: results & clinical review',

@@ -64,3 +64,20 @@ model BlueprintDraft {
   @@index([guestId, status])
   @@schema("clinical_drafts")
 }
+
+/// Practitioner's consultation notes before approval (BR-04, BR-16). One row per consultation.
+/// Publishing copies the text into care.Consultation.approvedOutcomeEnc in one transaction.
+model ConsultationNoteDraft {
+  id             String      @id @default(uuid(7)) @db.Uuid
+  consultationId String      @unique @db.Uuid
+  guestId        String      @db.Uuid
+  authorId       String      @db.Uuid
+  bodyEnc        Bytes
+  status         DraftStatus @default(DRAFT)
+  publishedAt    DateTime?
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+
+  @@index([guestId, status])
+  @@schema("clinical_drafts")
+}

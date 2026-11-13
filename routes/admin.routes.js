@@ -1,0 +1,83 @@
+import { Router } from "express";
+import { getMe, postSignIn, postSignOut, postVerify } from "../controllers/adminAuth.controller.js";
+import {
+  deletePhoto,
+  deleteTimeOff,
+  getList,
+  getOne,
+  getPhoto,
+  patchPractitioner,
+  postPractitioner,
+  postTimeOff,
+  putHours,
+  putPhoto,
+} from "../controllers/adminPractitioners.controller.js";
+import {
+  getList as getConsultationList,
+  getOne as getConsultation,
+  postComplete,
+  postDelay,
+  postPublishNotes,
+  postStart,
+  putNotes,
+} from "../controllers/staffConsultations.controller.js";
+import { requireAdminOrigin } from "../middleware/requireAdminOrigin.js";
+import { requireStaff } from "../middleware/requireStaff.js";
+import { staffSignInLimiter } from "../middleware/rateLimit.js";
+import { uploadSingleFile } from "../middleware/upload.js";
+import { validateBody, validateParams, validateQuery } from "../middleware/validate.js";
+import { staffSignInSchema, staffVerifySchema } from "../validators/adminAuth.validator.js";
+import {
+  createPractitionerSchema,
+  hoursSchema,
+  practitionerListQuerySchema,
+  practitionerParamsSchema,
+  timeOffParamsSchema,
+  timeOffSchema,
+  updatePractitionerSchema,
+} from "../validators/adminPractitioners.validator.js";
+import {
+  noteSchema,
+  staffConsultationListQuerySchema,
+  staffConsultationParamsSchema,
+} from "../validators/staffConsultations.validator.js";
+
+export const adminRouter = Router();
+
+adminRouter.use(requireAdminOrigin);
+
+adminRouter.post("/auth/sign-in", staffSignInLimiter, validateBody(staffSignInSchema), postSignIn);
+adminRouter.post("/auth/verify", staffSignInLimiter, validateBody(staffVerifySchema), postVerify);
+adminRouter.get("/auth/me", requireStaff(), getMe);
+adminRouter.post("/auth/sign-out", postSignOut);
+
+const practitioners = Router();
+const byId = validateParams(practitionerParamsSchema);
+
+practitioners.use(requireStaff("ADMIN", "OPS"));
+practitioners.get("/", validateQuery(practitionerListQuerySchema), getList);
+practitioners.post("/", validateBody(createPractitionerSchema), postPractitioner);
+practitioners.get("/:practitionerId", byId, getOne);
+practitioners.patch("/:practitionerId", byId, validateBody(updatePractitionerSchema), patchPractitioner);
+practitioners.put("/:practitionerId/hours", byId, validateBody(hoursSchema), putHours);
+practitioners.post("/:practitionerId/time-off", byId, validateBody(timeOffSchema), postTimeOff);
+practitioners.delete("/:practitionerId/time-off/:timeOffId", validateParams(timeOffParamsSchema), deleteTimeOff);
+practitioners.get("/:practitionerId/photo", byId, getPhoto);
+practitioners.put("/:practitionerId/photo", byId, uploadSingleFile, putPhoto);
+practitioners.delete("/:practitionerId/photo", byId, deletePhoto);
+
+adminRouter.use("/practitioners", practitioners);
+
+const consultations = Router();
+const consultationId = validateParams(staffConsultationParamsSchema);
+
+consultations.use(requireStaff("CLINICIAN", "PRACTITIONER", "ADMIN", "OPS"));
+consultations.get("/", validateQuery(staffConsultationListQuerySchema), getConsultationList);
+consultations.get("/:consultationId", consultationId, getConsultation);
+consultations.post("/:consultationId/start", consultationId, postStart);
+consultations.post("/:consultationId/delay", consultationId, postDelay);
+consultations.post("/:consultationId/complete", consultationId, postComplete);
+consultations.put("/:consultationId/notes", consultationId, validateBody(noteSchema), putNotes);
+consultations.post("/:consultationId/notes/publish", consultationId, postPublishNotes);
+
+adminRouter.use("/consultations", consultations);

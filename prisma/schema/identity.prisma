@@ -270,22 +270,41 @@ model PasswordResetToken {
 
 /// HELIXA staff: clinicians, practitioners, operations, support (admin console).
 model StaffUser {
-  id          String    @id @default(uuid(7)) @db.Uuid
-  email       String    @unique
-  fullName    String
-  role        StaffRole
-  title       String? /// guest-facing, e.g. "Medical Doctor", "Vaidya"
-  photoUrl    String?
-  mfaRequired Boolean   @default(true)
-  active      Boolean   @default(true)
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
+  id               String    @id @default(uuid(7)) @db.Uuid
+  email            String    @unique /// stored lower-cased and trimmed
+  fullName         String
+  role             StaffRole
+  title            String? /// guest-facing, e.g. "Medical Doctor", "Vaidya"
+  photoUrl         String? /// unused; photos are stored files (photoKey)
+  mfaRequired      Boolean   @default(true)
+  active           Boolean   @default(true)
+  // sign-in (admin console)
+  passwordHash     String? /// argon2id; null = cannot sign in
+  totpSecretEnc    Bytes? /// authenticator-app secret, encrypted
+  lastTotpStep     Int? /// last accepted 30-second step (stops code reuse)
+  failedLoginCount Int       @default(0)
+  lockedUntil      DateTime?
+  lastSignInAt     DateTime?
+  // guest-facing practitioner profile (G27/G28)
+  publicProfile    Boolean   @default(false) /// shown to guests on the website
+  bio              String?   @db.VarChar(1200)
+  specialties      String[]  @default([])
+  languages        String[]  @default([])
+  qualifications   String?   @db.VarChar(300)
+  timezone         String    @default("Europe/London") /// zone the weekly hours are written in
+  photoKey         String? /// encrypted file in storage
+  photoMimeType    String?
+  photoUpdatedAt   DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
   verifiedValues        StructuredValue[]           @relation("ValueVerifiedBy")
   valueCorrections      StructuredValueCorrection[]
   reviews               Review[]
   responsibleProgrammes Programme[]
   consultations         Consultation[]
+  availability          PractitionerAvailability[]
+  timeOff               PractitionerTimeOff[]
   approvedPlanVersions  PlanVersion[]
   prescriptions         Prescription[]
   formulations          Formulation[]
@@ -295,7 +314,27 @@ model StaffUser {
   assignedThreads       MessageThread[]
   sentMessages          Message[]
   routeDecisions        RouteChangeRequest[]
+  sessions              StaffSession[]
 
+  @@index([role, active])
+  @@schema("identity")
+}
+
+/// Admin console session (cookie helix_staff_session). Separate from guest sessions.
+model StaffSession {
+  id         String    @id @default(uuid(7)) @db.Uuid
+  staffId    String    @db.Uuid
+  tokenHash  String    @unique /// sha256 of the cookie value
+  userAgent  String?
+  ipAddress  String?
+  createdAt  DateTime  @default(now())
+  lastSeenAt DateTime  @default(now())
+  expiresAt  DateTime
+  revokedAt  DateTime?
+
+  staff StaffUser @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@index([staffId])
   @@schema("identity")
 }
 

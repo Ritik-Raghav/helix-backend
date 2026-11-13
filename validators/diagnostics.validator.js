@@ -11,7 +11,7 @@ const optionalText = (max) =>
 
 const isoDate = z.iso.date({ error: "Please choose a valid date." });
 
-const addressSchema = z.object({
+export const addressSchema = z.object({
   line1: z.string().trim().min(1, "Please enter the first line of the address.").max(120),
   line2: optionalText(120),
   city: z.string().trim().min(1, "Please enter the town or city.").max(80),

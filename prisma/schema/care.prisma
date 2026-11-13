@@ -37,6 +37,20 @@ enum ConsultationStatus {
   @@schema("care")
 }
 
+enum ConsultationKind {
+  INITIAL
+  FOLLOW_UP
+
+  @@schema("care")
+}
+
+enum ConsultationCanceller {
+  GUEST
+  STAFF
+
+  @@schema("care")
+}
+
 /// PRD §12.9 (NONE = no Plan row yet)
 enum PlanStatus {
   PROVISIONAL
@@ -79,19 +93,31 @@ model Programme {
 }
 
 /// Video consultation. The time slot is the linked Appointment (category CONSULTATION).
+/// A partial unique index (migration 20261114120000) allows one active consultation
+/// (BOOKED, WAITING_ROOM, IN_PROGRESS, PRACTITIONER_DELAYED) per guest and programme.
 model Consultation {
-  id                 String             @id @default(uuid(7)) @db.Uuid
-  guestId            String             @db.Uuid
-  programmeId        String             @db.Uuid
-  practitionerId     String?            @db.Uuid
-  appointmentId      String             @unique @db.Uuid
-  status             ConsultationStatus @default(PENDING)
-  purpose            String?
-  videoRoomId        String? /// healthcare-compliant video vendor room
-  approvedOutcomeEnc Bytes? /// shown only once approved (BR-16)
-  outcomeApprovedAt  DateTime?
-  createdAt          DateTime           @default(now())
-  updatedAt          DateTime           @updatedAt
+  id                       String                 @id @default(uuid(7)) @db.Uuid
+  guestId                  String                 @db.Uuid
+  programmeId              String                 @db.Uuid
+  practitionerId           String?                @db.Uuid
+  appointmentId            String                 @unique @db.Uuid
+  kind                     ConsultationKind       @default(INITIAL)
+  status                   ConsultationStatus     @default(PENDING)
+  purposeEnc               Bytes? /// guest's note for the practitioner (encrypted)
+  videoProvider            String? /// "dev" or "vonage"
+  videoRoomId              String? /// healthcare-compliant video vendor room
+  rescheduleCount          Int                    @default(0)
+  guestJoinedAt            DateTime?
+  practitionerJoinedAt     DateTime?
+  startedAt                DateTime?
+  endedAt                  DateTime?
+  cancelledAt              DateTime?
+  cancelledBy              ConsultationCanceller?
+  phoneFallbackRequestedAt DateTime?
+  approvedOutcomeEnc       Bytes? /// shown only once approved (BR-16)
+  outcomeApprovedAt        DateTime?
+  createdAt                DateTime               @default(now())
+  updatedAt                DateTime               @updatedAt
 
   guest        Guest       @relation(fields: [guestId], references: [id])
   programme    Programme   @relation(fields: [programmeId], references: [id])
@@ -99,6 +125,7 @@ model Consultation {
   appointment  Appointment @relation(fields: [appointmentId], references: [id])
 
   @@index([guestId, status])
+  @@index([practitionerId, status])
   @@schema("care")
 }
 
