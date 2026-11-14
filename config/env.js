@@ -13,6 +13,12 @@ const schema = z.object({
   DATABASE_URL: z.string().min(1),
   FRONTEND_ORIGIN: z.string().url().default("http://localhost:5173"),
   ADMIN_ORIGIN: z.string().url().default("http://localhost:5174"),
+  CORS_EXTRA_ORIGINS: z
+    .string()
+    .default("")
+    .transform((value) => value.split(",").map((origin) => origin.trim().replace(/\/+$/, "")).filter(Boolean))
+    .pipe(z.array(z.string().url("must be a comma-separated list of origins, e.g. https://helixa.com"))),
+  COOKIE_SECURE: optional(z.enum(["true", "false"])),
   STAFF_MFA_REQUIRED: booleanFlag,
   SESSION_TTL_HOURS: z.coerce.number().int().positive().default(12),
   APP_SESSION_TTL_DAYS: z.coerce.number().int().positive().max(90).default(30),
@@ -55,6 +61,7 @@ const parsed = schema
   .transform((config) => ({
     ...config,
     STORAGE_DRIVER: config.STORAGE_DRIVER ?? (config.NODE_ENV === "production" ? "s3" : "disk"),
+    COOKIE_SECURE: config.COOKIE_SECURE ? config.COOKIE_SECURE === "true" : config.NODE_ENV === "production",
   }))
   .refine((config) => config.STORAGE_DRIVER !== "s3" || config.S3_BUCKET, {
     path: ["S3_BUCKET"],
