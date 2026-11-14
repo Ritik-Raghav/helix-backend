@@ -21,9 +21,13 @@
     "db:erd:render": "node scripts/generate-erd.mjs && ./scripts/render-erd.sh",
     "postinstall": "prisma generate",
     "test": "echo \"Error: no test specified\" && exit 1",
-    "hurdle:webhooks": "node --env-file=.env scripts/hurdle-webhooks.mjs"
+    "hurdle:webhooks": "node --env-file=.env scripts/hurdle-webhooks.mjs",
+    "storage:check": "node --env-file=.env scripts/storage-check.mjs",
+    "storage:upload": "node --env-file=.env scripts/storage-upload.mjs",
+    "photos:publish": "node --env-file=.env scripts/publish-practitioner-photos.mjs"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1169.0",
     "@prisma/client": "^6.19.3",
     "argon2": "^0.45.1",
     "cookie-parser": "^1.4.7",

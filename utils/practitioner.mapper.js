@@ -1,14 +1,18 @@
+import { publicUrl } from "../lib/storage.js";
+
 const PROGRAMME_BY_ROLE = { CLINICIAN: "CELLULAR_ADVANTAGE", PRACTITIONER: "SACRED_VITALITY" };
 
 const version = (practitioner) => practitioner.photoUpdatedAt?.getTime() ?? 0;
 
 export const publicPhotoPath = (practitioner) =>
   practitioner.photoKey && practitioner.publicProfile && practitioner.active
-    ? `/practitioners/${practitioner.id}/photo?v=${version(practitioner)}`
+    ? (publicUrl(practitioner.photoKey) ?? `/practitioners/${practitioner.id}/photo?v=${version(practitioner)}`)
     : null;
 
 const staffPhotoPath = (practitioner) =>
-  practitioner.photoKey ? `/admin/practitioners/${practitioner.id}/photo?v=${version(practitioner)}` : null;
+  practitioner.photoKey
+    ? (publicUrl(practitioner.photoKey) ?? `/admin/practitioners/${practitioner.id}/photo?v=${version(practitioner)}`)
+    : null;
 
 const clock = (minute) => `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
 

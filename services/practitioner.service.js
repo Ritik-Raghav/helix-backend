@@ -3,7 +3,15 @@ import { ACTIVE_CONSULTATION_STATUSES } from "../config/consultations.js";
 import { AppError } from "../lib/errors.js";
 import { detectMimeType } from "../lib/fileType.js";
 import prisma from "../lib/prisma.js";
-import { deleteObject, getObject, putObject } from "../lib/storage.js";
+import {
+  deleteObject,
+  deletePublicObject,
+  getObject,
+  getPublicObject,
+  isPublicKey,
+  PUBLIC_PREFIX,
+  putPublicObject,
+} from "../lib/storage.js";
 
 export const PRACTITIONER_ROLES = ["CLINICIAN", "PRACTITIONER"];
 const PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
@@ -155,6 +163,15 @@ export async function removeTimeOff(staff, practitionerId, timeOffId, context) {
   return getPractitioner(practitionerId);
 }
 
+const PHOTO_EXTENSIONS = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp" };
+
+export const photoKeyFor = (practitionerId, mimeType) =>
+  `${PUBLIC_PREFIX}practitioners/${practitionerId}/${randomUUID()}.${PHOTO_EXTENSIONS[mimeType] ?? "img"}`;
+
+export const readStoredPhoto = (key) => (isPublicKey(key) ? getPublicObject(key) : getObject(key));
+
+const removeStoredPhoto = (key) => (isPublicKey(key) ? deletePublicObject(key) : deleteObject(key)).catch(() => {});
+
 export async function savePhoto(staff, practitionerId, file, context) {
   const current = await getPractitioner(practitionerId);
   if (!file) throw new AppError(400, "INVALID_UPLOAD", "Choose a photo to upload.");
@@ -164,8 +181,8 @@ export async function savePhoto(staff, practitionerId, file, context) {
     throw new AppError(415, "UNSUPPORTED_FILE_TYPE", "Please upload a JPEG, PNG or WebP photo.");
   }
 
-  const key = `staff/${practitionerId}/photo-${randomUUID()}`;
-  await putObject(key, file.buffer);
+  const key = photoKeyFor(practitionerId, mimeType);
+  await putPublicObject(key, file.buffer, mimeType);
   await prisma.$transaction([
     prisma.staffUser.update({
       where: { id: practitionerId },
@@ -173,7 +190,7 @@ export async function savePhoto(staff, practitionerId, file, context) {
     }),
     audit(prisma, staff, "practitioner.photo_updated", practitionerId, context),
   ]);
-  if (current.photoKey) await deleteObject(current.photoKey).catch(() => {});
+  if (current.photoKey) await removeStoredPhoto(current.photoKey);
   return getPractitioner(practitionerId);
 }
 
@@ -187,7 +204,7 @@ export async function removePhoto(staff, practitionerId, context) {
       }),
       audit(prisma, staff, "practitioner.photo_removed", practitionerId, context),
     ]);
-    await deleteObject(current.photoKey).catch(() => {});
+    await removeStoredPhoto(current.photoKey);
   }
   return getPractitioner(practitionerId);
 }
@@ -198,7 +215,7 @@ async function readPhoto(where) {
     select: { photoKey: true, photoMimeType: true },
   });
   if (!practitioner) throw new AppError(404, "NOT_FOUND", "No photo.");
-  const bytes = await getObject(practitioner.photoKey).catch(() => {
+  const bytes = await readStoredPhoto(practitioner.photoKey).catch(() => {
     throw new AppError(404, "NOT_FOUND", "No photo.");
   });
   return { bytes, mimeType: practitioner.photoMimeType };
