@@ -5,6 +5,7 @@
 // =============================================================================
 
 enum RingVendor {
+  MOYOUNG // MY Ring (BLE SDK via the HELIXA app)
   OURA
   ULTRAHUMAN
   RINGCONN
@@ -49,6 +50,10 @@ enum SyncRunStatus {
 /// PRD §10.2. Core first, optional where the vendor API supports them.
 enum RingMetric {
   SLEEP_DURATION
+  SLEEP_DEEP
+  SLEEP_LIGHT
+  SLEEP_REM
+  SLEEP_AWAKE
   SLEEP_SCORE
   STEPS
   ACTIVE_MINUTES
@@ -58,6 +63,7 @@ enum RingMetric {
   TEMPERATURE_DEVIATION
   RESPIRATORY_RATE
   SPO2
+  STRESS
 
   @@schema("ring")
 }

@@ -54,3 +54,13 @@ export const staffSignInLimiter = rateLimit({
   legacyHeaders: false,
   message: tooManySignIns,
 });
+
+export const passwordCheckLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 8,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  skipSuccessfulRequests: true,
+  keyGenerator: (req) => `password-check:${req.guest.id}`,
+  message: { error: "Too many attempts. Please wait a few minutes before trying again.", code: "RATE_LIMITED" },
+});
