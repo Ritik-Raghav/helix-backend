@@ -21,6 +21,16 @@ import {
   postStart,
   putNotes,
 } from "../controllers/staffConsultations.controller.js";
+import {
+  getAttachment as getMessageAttachment,
+  getList as getMessageList,
+  getOne as getMessageThread,
+  postClose as postCloseThread,
+  postReopen as postReopenThread,
+  postReply,
+  putAssignee,
+} from "../controllers/staffMessages.controller.js";
+import { STAFF_MESSAGE_ROLES } from "../config/messages.js";
 import { requireAdminOrigin } from "../middleware/requireAdminOrigin.js";
 import { requireStaff } from "../middleware/requireStaff.js";
 import { staffSignInLimiter } from "../middleware/rateLimit.js";
@@ -41,6 +51,14 @@ import {
   staffConsultationListQuerySchema,
   staffConsultationParamsSchema,
 } from "../validators/staffConsultations.validator.js";
+import {
+  attachmentParamsSchema,
+  attachmentQuerySchema,
+  staffAssignSchema,
+  staffReplySchema,
+  staffThreadListQuerySchema,
+  threadParamsSchema,
+} from "../validators/messages.validator.js";
 
 export const adminRouter = Router();
 
@@ -81,3 +99,17 @@ consultations.put("/:consultationId/notes", consultationId, validateBody(noteSch
 consultations.post("/:consultationId/notes/publish", consultationId, postPublishNotes);
 
 adminRouter.use("/consultations", consultations);
+
+const messages = Router();
+const threadId = validateParams(threadParamsSchema);
+
+messages.use(requireStaff(...STAFF_MESSAGE_ROLES));
+messages.get("/", validateQuery(staffThreadListQuerySchema), getMessageList);
+messages.get("/attachments/:documentId", validateParams(attachmentParamsSchema), validateQuery(attachmentQuerySchema), getMessageAttachment);
+messages.get("/:threadId", threadId, getMessageThread);
+messages.post("/:threadId/reply", threadId, validateBody(staffReplySchema), postReply);
+messages.put("/:threadId/assignee", threadId, validateBody(staffAssignSchema), putAssignee);
+messages.post("/:threadId/close", threadId, postCloseThread);
+messages.post("/:threadId/reopen", threadId, postReopenThread);
+
+adminRouter.use("/messages", messages);

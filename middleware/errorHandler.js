@@ -10,6 +10,7 @@ export function errorHandler(err, req, res, _next) {
       error: err.message,
       code: err.code,
       ...(err.field && { field: err.field }),
+      ...(err.retryAfter && { retryAfter: err.retryAfter }),
       ...(err.issues && { issues: err.issues }),
     });
   }

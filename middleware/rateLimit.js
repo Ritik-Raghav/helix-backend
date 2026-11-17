@@ -64,3 +64,45 @@ export const passwordCheckLimiter = rateLimit({
   keyGenerator: (req) => `password-check:${req.guest.id}`,
   message: { error: "Too many attempts. Please wait a few minutes before trying again.", code: "RATE_LIMITED" },
 });
+
+export const codeCheckLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { error: "Too many attempts. Please wait a few minutes before trying again.", code: "RATE_LIMITED" },
+});
+
+export const phoneCodeSendLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 10,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { error: "Too many codes requested. Please try again later.", code: "RATE_LIMITED" },
+});
+
+export const emailCodeSendLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 10,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  message: { error: "Too many codes requested. Please try again later.", code: "RATE_LIMITED" },
+});
+
+export const messageSendLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 40,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  keyGenerator: (req) => `message-send:${req.guest.id}`,
+  message: { error: "You've sent a lot of messages. Please wait a few minutes before sending another.", code: "RATE_LIMITED" },
+});
+
+export const messageUploadLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 30,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  keyGenerator: (req) => `message-upload:${req.guest.id}`,
+  message: { error: "You've attached a lot of files. Please wait a while before adding more.", code: "RATE_LIMITED" },
+});

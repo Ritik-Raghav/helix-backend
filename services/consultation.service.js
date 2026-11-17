@@ -4,6 +4,7 @@ import {
   PROGRAMME_TYPES,
   PROGRAMMES,
 } from "../config/consultations.js";
+import { env } from "../config/env.js";
 import { encryptBytes } from "../lib/encryption.js";
 import { AppError } from "../lib/errors.js";
 import prisma from "../lib/prisma.js";
@@ -205,7 +206,14 @@ async function notifyChange(guest, consultation, event) {
       title: notice.title,
       deepLink: `/consultations/${consultation.id}`,
       payload: { consultationId: consultation.id },
-      email: { subject: notice.subject, text: notice.text },
+      email: {
+        subject: notice.subject,
+        content: {
+          heading: notice.title,
+          paragraphs: [notice.text],
+          action: { label: "View your consultation", url: `${env.FRONTEND_ORIGIN}/consultations/${consultation.id}` },
+        },
+      },
     });
   } catch (error) {
     console.error(`Consultation ${event} notification failed:`, error.message);

@@ -1,9 +1,13 @@
 import { Prisma } from "@prisma/client";
+import { emailVerificationEnabled } from "../lib/emailVerification.js";
 import { AppError } from "../lib/errors.js";
 import { verifyPassword } from "../lib/password.js";
 import { toE164 } from "../lib/phone.js";
+import { phoneVerificationEnabled } from "../lib/phoneVerification.js";
 import prisma from "../lib/prisma.js";
 import { channelPreferences, saveChannelPreferences } from "./consent.service.js";
+import { claimVerifiedEmail, EMAIL_NOT_VERIFIED_TEXT, requireEmailProof } from "./emailVerification.service.js";
+import { claimVerifiedNumber } from "./phoneVerification.service.js";
 
 const ADDRESS_TYPES = { home: "HOME", delivery: "DELIVERY" };
 const OPEN_REQUEST_STATUSES = ["REQUESTED", "PENDING_APPROVAL", "APPROVED"];
@@ -63,15 +67,24 @@ export async function getProfile(guest) {
 
 const emailTaken = () => new AppError(409, "EMAIL_TAKEN", "Another account already uses this email.", { field: "email" });
 
-export async function updateContact(guest, { email, phone, timezone, currentPassword }, context) {
+export async function updateContact(
+  guest,
+  { email, phone, timezone, currentPassword, phoneVerificationToken, emailVerificationToken },
+  context,
+) {
   const data = {};
   const changed = [];
+  let verifiedPhone = null;
+  let verifiedEmail = null;
 
   if (email !== undefined && email !== guest.email) {
     await assertPassword(guest, currentPassword);
     const owner = await prisma.guest.findUnique({ where: { email }, select: { id: true } });
     if (owner) throw emailTaken();
-    Object.assign(data, { email, emailVerifiedAt: null });
+    const verify = emailVerificationEnabled();
+    if (verify) requireEmailProof(emailVerificationToken, EMAIL_NOT_VERIFIED_TEXT.change);
+    Object.assign(data, { email, emailVerifiedAt: verify ? new Date() : null });
+    if (verify) verifiedEmail = email;
     changed.push("email");
   }
   if (phone !== undefined) {
@@ -82,7 +95,12 @@ export async function updateContact(guest, { email, phone, timezone, currentPass
       });
     }
     if (phoneE164 !== guest.phoneE164) {
-      Object.assign(data, { phoneE164, phoneVerifiedAt: null });
+      const verify = phoneVerificationEnabled();
+      if (verify && !phoneVerificationToken) {
+        throw new AppError(400, "PHONE_NOT_VERIFIED", "Please verify your new mobile number first.", { field: "phone" });
+      }
+      Object.assign(data, { phoneE164, phoneVerifiedAt: verify ? new Date() : null });
+      if (verify) verifiedPhone = phoneE164;
       changed.push("phone");
     }
   }
@@ -94,8 +112,10 @@ export async function updateContact(guest, { email, phone, timezone, currentPass
 
   try {
     return await prisma.$transaction(async (tx) => {
+      if (verifiedPhone) await claimVerifiedNumber(tx, phoneVerificationToken, verifiedPhone, guest.id);
+      if (verifiedEmail) await claimVerifiedEmail(tx, emailVerificationToken, verifiedEmail, guest.id, EMAIL_NOT_VERIFIED_TEXT.change);
       const updated = await tx.guest.update({ where: { id: guest.id }, data });
-      await audit(tx, guest, "profile.contact_changed", context, { changed });
+      await audit(tx, guest, "profile.contact_changed", context, { changed, phoneVerified: Boolean(verifiedPhone), emailVerified: Boolean(verifiedEmail) });
       return updated;
     });
   } catch (error) {

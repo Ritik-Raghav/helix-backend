@@ -77,14 +77,16 @@ model Message {
   senderGuestId String?   @db.Uuid
   senderStaffId String?   @db.Uuid
   bodyEnc       Bytes
+  clientRef     String?   @db.Uuid /// set by the sender's device so a retried send is stored once
   sentAt        DateTime  @default(now())
-  readAt        DateTime?
+  readAt        DateTime? /// when the other side opened it (read receipt)
 
   thread      MessageThread @relation(fields: [threadId], references: [id])
   senderGuest Guest?        @relation(fields: [senderGuestId], references: [id])
   senderStaff StaffUser?    @relation(fields: [senderStaffId], references: [id])
   attachments Document[]
 
+  @@unique([threadId, clientRef])
   @@index([threadId, sentAt])
   @@schema("comms")
 }

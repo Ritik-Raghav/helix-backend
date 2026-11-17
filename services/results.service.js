@@ -1,6 +1,7 @@
 import { AppError } from "../lib/errors.js";
 import prisma from "../lib/prisma.js";
 import { getObject } from "../lib/storage.js";
+import { createSignedToken, readSignedToken } from "../lib/signedToken.js";
 import { findBloodTestOrder } from "./bloodTest.service.js";
 import { findGuestBloodTest, syncBloodTestFromLab } from "./bloodTestTracking.service.js";
 
@@ -64,4 +65,29 @@ export async function getReportDocument(guest, reportId, { download, ipAddress, 
     },
   });
   return { document: report.document, bytes };
+}
+
+const DOCUMENT_LINK = "report-document";
+const DOCUMENT_LINK_MINUTES = 5;
+
+export async function createReportDocumentLink(guest, reportId) {
+  const report = await prisma.report.findFirst({
+    where: { id: reportId, ...visibleTo(guest.id) },
+    select: { id: true, documentId: true },
+  });
+  if (!report?.documentId) throw notFound();
+  const token = createSignedToken(DOCUMENT_LINK, { sub: guest.id, rid: report.id }, DOCUMENT_LINK_MINUTES);
+  return {
+    path: `/results/${report.id}/document/shared?token=${encodeURIComponent(token)}`,
+    expiresAt: new Date(Date.now() + DOCUMENT_LINK_MINUTES * 60 * 1000).toISOString(),
+  };
+}
+
+export async function getSharedReportDocument(token, reportId, context) {
+  const data = readSignedToken(DOCUMENT_LINK, token);
+  const expired = () => new AppError(410, "LINK_EXPIRED", "This link has expired. Please open the report again in the HELIXA app.");
+  if (!data || data.rid !== reportId) throw expired();
+  const guest = await prisma.guest.findUnique({ where: { id: data.sub } });
+  if (!guest || guest.deletedAt) throw expired();
+  return getReportDocument(guest, reportId, { download: false, ...context });
 }

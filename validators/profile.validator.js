@@ -13,6 +13,8 @@ export const contactSchema = z
       .refine((value) => isValidTimeZone(value), "Please choose a valid time zone.")
       .optional(),
     currentPassword: z.string().max(200).optional(),
+    phoneVerificationToken: z.string().max(1000).optional(),
+    emailVerificationToken: z.string().max(1000).optional(),
   })
   .refine((body) => body.email !== undefined || body.phone !== undefined || body.timezone !== undefined, {
     message: "Nothing to change.",

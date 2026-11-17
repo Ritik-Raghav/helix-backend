@@ -65,6 +65,7 @@ enum OtpPurpose {
   SIGN_UP_VERIFICATION
   SIGN_IN
   CONTACT_CHANGE
+  PASSWORD_RESET
 
   @@schema("identity")
 }
@@ -236,21 +237,26 @@ model Passkey {
   @@schema("identity")
 }
 
-/// One-time codes sent by email or SMS (G03 verification, G02 email code).
+/// One-time codes sent by SMS (Twilio Verify) or email: sign-up, sign-in and contact changes. Resend and attempt limits read this table.
 model OtpChallenge {
-  id         String         @id @default(uuid(7)) @db.Uuid
-  guestId    String         @db.Uuid
-  purpose    OtpPurpose
-  channel    ContactChannel
-  codeHash   String /// sha256(code + pepper)
-  attempts   Int            @default(0) /// invalidated after 5
-  expiresAt  DateTime /// created + 10 minutes
-  consumedAt DateTime?
-  createdAt  DateTime       @default(now())
+  id          String         @id @default(uuid(7)) @db.Uuid
+  guestId     String?        @db.Uuid /// null while the number is verified on the registration form, before the account exists
+  purpose     OtpPurpose
+  channel     ContactChannel
+  provider    String         @default("local") /// "twilio" (Twilio Verify holds the code) or "dev" (local testing)
+  destination String? /// the E.164 number or email the code was sent to
+  codeHash    String? /// sha256 of the code, only when HELIXA generated it (dev); null for Twilio Verify
+  attempts    Int            @default(0) /// invalidated after 5
+  expiresAt   DateTime /// created + 10 minutes
+  verifiedAt  DateTime? /// the right code was entered
+  consumedAt  DateTime? /// set when used, replaced by a new code, expired or locked
+  createdAt   DateTime       @default(now())
 
-  guest Guest @relation(fields: [guestId], references: [id], onDelete: Cascade)
+  guest Guest? @relation(fields: [guestId], references: [id], onDelete: Cascade)
 
   @@index([guestId, purpose, channel])
+  @@index([guestId, createdAt])
+  @@index([destination, createdAt])
   @@schema("identity")
 }
 

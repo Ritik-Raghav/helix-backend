@@ -1,11 +1,22 @@
 import { Prisma } from "@prisma/client";
-import { env } from "../config/env.js";
 import { SUPPORTED_COUNTRIES } from "../config/supportedCountries.js";
+import { env } from "../config/env.js";
 import { AppError } from "../lib/errors.js";
 import { hashPassword, isStrongEnough, verifyPassword } from "../lib/password.js";
 import { toE164 } from "../lib/phone.js";
 import prisma from "../lib/prisma.js";
+import { emailVerificationEnabled } from "../lib/emailVerification.js";
+import { phoneVerificationEnabled } from "../lib/phoneVerification.js";
 import { createSession, revokeSession, WEB_SESSION_HOURS } from "../lib/session.js";
+import { claimVerifiedEmail, EMAIL_NOT_VERIFIED_TEXT, requireEmailProof } from "./emailVerification.service.js";
+import { progressAfterCompleting } from "./onboarding.service.js";
+import {
+  checkPhoneCode,
+  claimVerifiedNumber,
+  maskPhone,
+  resendAvailableIn,
+  sendPhoneCode,
+} from "./phoneVerification.service.js";
 
 const MIN_AGE = 18;
 const MAX_AGE = 120;
@@ -49,8 +60,14 @@ export async function registerGuest(input, { ipAddress, userAgent, lifetimeHours
   const existing = await prisma.guest.findUnique({ where: { email: input.email }, select: { id: true } });
   if (existing) throw emailTaken();
 
+  const phoneVerified = phoneVerificationEnabled();
+  if (phoneVerified && !input.phoneVerificationToken) {
+    throw new AppError(400, "PHONE_NOT_VERIFIED", "Please verify your mobile number before continuing.", { field: "phone" });
+  }
+  const emailVerified = emailVerificationEnabled();
+  if (emailVerified) requireEmailProof(input.emailVerificationToken, EMAIL_NOT_VERIFIED_TEXT.signUp);
   const passwordHash = await hashPassword(input.password);
-  const verificationRequired = env.CONTACT_VERIFICATION_ENABLED;
+  const verificationRequired = false;
   const now = new Date();
 
   try {
@@ -64,16 +81,23 @@ export async function registerGuest(input, { ipAddress, userAgent, lifetimeHours
           countryCode: input.countryOfResidence,
           passwordHash,
           eligibilityConfirmedAt: now,
-          status: verificationRequired ? "PENDING_VERIFICATION" : "ACTIVE",
-          onboardingStep: verificationRequired ? "ACCOUNT" : "ROUTE",
-          onboardingCompleted: verificationRequired ? [] : ["ACCOUNT"],
+          phoneVerifiedAt: phoneVerified ? now : null,
+          emailVerifiedAt: emailVerified ? now : null,
+          status: "ACTIVE",
+          onboardingStep: "ROUTE",
+          onboardingCompleted: ["ACCOUNT"],
           programmes: { create: [{ type: "CELLULAR_ADVANTAGE" }, { type: "SACRED_VITALITY" }] },
         },
       });
 
+      if (phoneVerified) await claimVerifiedNumber(tx, input.phoneVerificationToken, phoneE164, guest.id, now);
+      if (emailVerified) {
+        await claimVerifiedEmail(tx, input.emailVerificationToken, input.email, guest.id, EMAIL_NOT_VERIFIED_TEXT.signUp, now);
+      }
+
       const session = await createSession(tx, {
         guestId: guest.id,
-        verifiedOnly: verificationRequired,
+        verifiedOnly: false,
         ipAddress,
         userAgent,
         lifetimeHours,
@@ -88,7 +112,7 @@ export async function registerGuest(input, { ipAddress, userAgent, lifetimeHours
           entityId: guest.id,
           ipAddress,
           userAgent,
-          metadata: { countryCode: guest.countryCode, verificationRequired, client },
+          metadata: { countryCode: guest.countryCode, phoneVerified, emailVerified, client },
         },
       });
 
@@ -121,14 +145,15 @@ export async function signIn(
   }
 
   const now = new Date();
-  if (guest.status === "LOCKED" || (guest.lockedUntil && guest.lockedUntil > now)) {
+  const lockedForFailures = env.GUEST_SIGN_IN_LOCKOUT && guest.lockedUntil && guest.lockedUntil > now;
+  if (guest.status === "LOCKED" || lockedForFailures) {
     throw new AppError(423, "ACCOUNT_LOCKED", "Your account is temporarily locked. Please contact the Concierge Desk.");
   }
 
   const valid = await verifyPassword(guest.passwordHash, password).catch(() => false);
   if (!valid) {
     const failures = guest.failedLoginCount + 1;
-    const locked = failures >= MAX_FAILED_SIGN_INS;
+    const locked = env.GUEST_SIGN_IN_LOCKOUT && failures >= MAX_FAILED_SIGN_INS;
     await prisma.guest.update({
       where: { id: guest.id },
       data: {
@@ -150,7 +175,8 @@ export async function signIn(
     throw invalidCredentials();
   }
 
-  if (guest.status !== "ACTIVE") throw invalidCredentials();
+  const pending = guest.status === "PENDING_VERIFICATION" && phoneVerificationEnabled();
+  if (guest.status !== "ACTIVE" && !pending) throw invalidCredentials();
 
   return prisma.$transaction(async (tx) => {
     await revokeSession(tx, previousToken);
@@ -158,7 +184,7 @@ export async function signIn(
       where: { id: guest.id },
       data: { failedLoginCount: 0, lockedUntil: null },
     });
-    const session = await createSession(tx, { guestId: guest.id, ipAddress, userAgent, lifetimeHours });
+    const session = await createSession(tx, { guestId: guest.id, verifiedOnly: pending, ipAddress, userAgent, lifetimeHours });
     await tx.auditEvent.create({
       data: {
         actorType: "GUEST",
@@ -168,10 +194,87 @@ export async function signIn(
         entityId: guest.id,
         ipAddress,
         userAgent,
-        metadata: { client },
+        metadata: { client, pendingVerification: pending },
       },
     });
-    return { guest: updated, session };
+    return { guest: updated, session, pendingVerification: pending };
+  });
+}
+
+export async function sendSignUpCode(guest, context) {
+  try {
+    const sent = await sendPhoneCode(guest, "SIGN_UP_VERIFICATION", context);
+    return { phone: sent.sentTo, email: null, resendAvailableIn: sent.resendAvailableIn, notice: null };
+  } catch (error) {
+    if (!(error instanceof AppError)) throw error;
+    return {
+      phone: maskPhone(guest.phoneE164),
+      email: null,
+      resendAvailableIn: error.retryAfter ?? 0,
+      notice: { code: error.code, message: error.message },
+    };
+  }
+}
+
+export async function signUpVerificationStatus(guest) {
+  return {
+    phone: maskPhone(guest.phoneE164),
+    email: null,
+    resendAvailableIn: await resendAvailableIn(guest.id, "SIGN_UP_VERIFICATION"),
+    verified: Boolean(guest.phoneVerifiedAt) && guest.status === "ACTIVE",
+  };
+}
+
+export async function resendSignUpCode(guest, context) {
+  const sent = await sendPhoneCode(guest, "SIGN_UP_VERIFICATION", context);
+  return { resendAvailableIn: sent.resendAvailableIn };
+}
+
+export async function changePendingPhone(guest, phone, context) {
+  if (guest.status !== "PENDING_VERIFICATION") {
+    throw new AppError(409, "ALREADY_VERIFIED", "Your number is already verified. You can change it in your profile.");
+  }
+  const phoneE164 = toE164(phone);
+  if (!phoneE164) {
+    throw new AppError(400, "PHONE_INVALID", "Please check your phone number and dialling code.", { field: "phone" });
+  }
+  const updated = await prisma.guest.update({ where: { id: guest.id }, data: { phoneE164, phoneVerifiedAt: null } });
+  await prisma.auditEvent.create({
+    data: {
+      actorType: "GUEST",
+      actorId: guest.id,
+      action: "guest.phone_changed_before_verification",
+      entityType: "Guest",
+      entityId: guest.id,
+      ipAddress: context.ipAddress,
+      userAgent: context.userAgent,
+    },
+  });
+  return { guest: updated, verification: await sendSignUpCode(updated, context) };
+}
+
+export async function completeSignUpVerification(session, guest, phoneCode, context) {
+  if (guest.status === "ACTIVE" && !session.verifiedOnly) return guest;
+  await checkPhoneCode(guest, "SIGN_UP_VERIFICATION", phoneCode, context);
+
+  return prisma.$transaction(async (tx) => {
+    const updated = await tx.guest.update({
+      where: { id: guest.id },
+      data: { phoneVerifiedAt: new Date(), status: "ACTIVE", ...progressAfterCompleting(guest, "ACCOUNT") },
+    });
+    await tx.session.update({ where: { id: session.id }, data: { verifiedOnly: false } });
+    await tx.auditEvent.create({
+      data: {
+        actorType: "GUEST",
+        actorId: guest.id,
+        action: "guest.phone_verified",
+        entityType: "Guest",
+        entityId: guest.id,
+        ipAddress: context.ipAddress,
+        userAgent: context.userAgent,
+      },
+    });
+    return updated;
   });
 }
 
