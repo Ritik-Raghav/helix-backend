@@ -8,7 +8,7 @@ import { env } from "../config/env.js";
 import { encryptBytes } from "../lib/encryption.js";
 import { AppError } from "../lib/errors.js";
 import prisma from "../lib/prisma.js";
-import { createJoinCredentials, createVideoRoom, videoProviderName } from "../lib/video.js";
+import { joinConsultationVideo } from "./consultationVideo.service.js";
 import {
   bookingWindow,
   buildSlots,
@@ -418,14 +418,6 @@ export async function joinConsultation(guest, consultationId, context) {
   const current = await findOwned(guest, consultationId);
   assertJoinable(current);
 
-  if (!current.videoRoomId) {
-    const roomId = await createVideoRoom(current.id);
-    await prisma.consultation.updateMany({
-      where: { id: current.id, videoRoomId: null },
-      data: { videoRoomId: roomId, videoProvider: videoProviderName() },
-    });
-  }
-
   const now = new Date();
   await prisma.$transaction([
     prisma.consultation.updateMany({ where: { id: current.id, guestJoinedAt: null }, data: { guestJoinedAt: now } }),
@@ -437,12 +429,7 @@ export async function joinConsultation(guest, consultationId, context) {
     where: { id: current.id },
     include: consultationInclude,
   });
-  const video = await createJoinCredentials({
-    roomId: consultation.videoRoomId,
-    role: "guest",
-    displayName: guest.fullName,
-    expiresAt: new Date(consultation.appointment.endsAt.getTime() + 30 * MINUTE_MS),
-  });
+  const video = await joinConsultationVideo(consultation, "guest", guest.id);
   return { consultation, video };
 }
 

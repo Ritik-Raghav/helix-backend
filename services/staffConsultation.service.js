@@ -2,9 +2,9 @@ import { ACTIVE_CONSULTATION_STATUSES, PROGRAMMES } from "../config/consultation
 import { decryptBytes, encryptBytes } from "../lib/encryption.js";
 import { AppError } from "../lib/errors.js";
 import prisma from "../lib/prisma.js";
-import { createJoinCredentials, createVideoRoom, videoProviderName } from "../lib/video.js";
 import { addDays, localDateOf, zonedToUtc } from "../lib/zonedTime.js";
 import { settleStatuses } from "./consultation.service.js";
+import { endConsultationVideo, joinConsultationVideo } from "./consultationVideo.service.js";
 
 const MINUTE_MS = 60_000;
 const START_OPENS_MINUTES_BEFORE = 15;
@@ -157,13 +157,7 @@ export async function startConsultation(staff, consultationId, context, now = ne
     throw new AppError(409, "VISIT_ENDED", "This consultation's time has passed.");
   }
 
-  if (!consultation.videoRoomId) {
-    const roomId = await createVideoRoom(consultation.id);
-    await prisma.consultation.updateMany({
-      where: { id: consultation.id, videoRoomId: null },
-      data: { videoRoomId: roomId, videoProvider: videoProviderName() },
-    });
-  }
+  const video = await joinConsultationVideo(consultation, "practitioner", staff.id);
 
   await prisma.$transaction([
     prisma.consultation.updateMany({
@@ -179,14 +173,7 @@ export async function startConsultation(staff, consultationId, context, now = ne
     audit(prisma, staff, "consultation.started", consultation.id, context),
   ]);
 
-  const updated = await findForStaff(staff, consultationId);
-  const video = await createJoinCredentials({
-    roomId: updated.videoRoomId,
-    role: "practitioner",
-    displayName: staff.fullName,
-    expiresAt: new Date(endsAt.getTime() + 60 * MINUTE_MS),
-  });
-  return { consultationId: updated.id, video };
+  return { consultationId: consultation.id, video };
 }
 
 export async function markDelayed(staff, consultationId, context, now = new Date()) {
@@ -219,6 +206,7 @@ export async function completeConsultation(staff, consultationId, context) {
     await tx.appointment.update({ where: { id: consultation.appointmentId }, data: { status: "COMPLETED" } });
     await audit(tx, staff, "consultation.completed", consultation.id, context);
   });
+  await endConsultationVideo(consultation);
 }
 
 export async function saveNoteDraft(staff, consultationId, { text }, context) {

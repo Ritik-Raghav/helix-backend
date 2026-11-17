@@ -58,9 +58,9 @@ const schema = z.object({
   HURDLE_API_BASE_URL: z.string().url().default("https://api.sandbox.hurdle.bio"),
   HURDLE_API_KEY: z.string().min(1),
   HURDLE_BLOOD_TEST_PRODUCT_CODE: z.string().min(1).default("C1BLP00300"),
-  VIDEO_PROVIDER: z.enum(["dev", "vonage"]).default("dev").refine((provider) => provider === "dev", {
-    message: "Vonage Video is not connected yet; keep VIDEO_PROVIDER=dev",
-  }),
+  VIDEO_PROVIDER: z.enum(["dev", "chime"]).default("dev"),
+  CHIME_REGION: z.string().trim().min(1).default("eu-west-2"),
+  CHIME_MEDIA_REGION: z.string().trim().min(1).default("eu-west-2"),
   MAIL_TRANSPORT: z.enum(["log", "ses"]).default("log"),
   SES_REGION: optional(z.string().trim().min(1)),
   MAIL_FROM: z.string().trim().min(3).default("HELIXA <no-reply@helixacruises.com>"),
