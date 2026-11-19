@@ -159,24 +159,64 @@ model PushSubscription {
   @@schema("comms")
 }
 
+/// Which landing page form an enquiry came from.
+enum LeadForm {
+  ASSESSMENT /// helix-landing discovery assessment
+  HARMONY /// helixa-harmony private invitation request
+
+  @@schema("comms")
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  CLOSED
+
+  @@schema("comms")
+}
+
 /// Enquiry from a public landing page. Not a guest: no account exists yet.
 /// `assessmentEnc` holds the discovery profile and answers, which are health-related.
+/// `messageEnc` holds the free-text note of a Harmony request, which may mention health.
 model Lead {
-  id                 String    @id @default(uuid(7)) @db.Uuid
+  id                 String     @id @default(uuid(7)) @db.Uuid
+  form               LeadForm   @default(ASSESSMENT)
+  status             LeadStatus @default(NEW)
   fullName           String
   email              String
   phone              String?
   source             String /// landing page, e.g. "rhine-assessment"
-  assessmentEnc      Bytes
+  assessmentEnc      Bytes? /// ASSESSMENT only
+  partySize          String? /// HARMONY only, e.g. "3–4"
+  messageEnc         Bytes? /// HARMONY only, optional
   consentVersion     String /// wording shown on the landing page, see API-SPEC §4.23
   contactConsentAt   DateTime
   marketingConsentAt DateTime?
   utm                Json?
   ipAddress          String?
   userAgent          String?
-  createdAt          DateTime  @default(now())
+  createdAt          DateTime   @default(now())
+
+  activity LeadActivity[]
 
   @@index([email])
   @@index([createdAt(sort: Desc)])
+  @@index([form, status, createdAt])
+  @@schema("comms")
+}
+
+/// Append-only history of staff follow-up on an enquiry.
+model LeadActivity {
+  id        String     @id @default(uuid(7)) @db.Uuid
+  leadId    String     @db.Uuid
+  status    LeadStatus
+  staffId   String     @db.Uuid
+  note      String?    @db.VarChar(300)
+  createdAt DateTime   @default(now())
+
+  lead  Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  staff StaffUser @relation(fields: [staffId], references: [id])
+
+  @@index([leadId, createdAt(sort: Desc)])
   @@schema("comms")
 }

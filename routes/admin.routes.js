@@ -30,6 +30,8 @@ import {
   postReply,
   putAssignee,
 } from "../controllers/staffMessages.controller.js";
+import { getList as getLeadList, getOne as getLead, postStatus as postLeadStatus } from "../controllers/adminLeads.controller.js";
+import { LEAD_STAFF_ROLES } from "../config/leads.js";
 import { STAFF_MESSAGE_ROLES } from "../config/messages.js";
 import { requireAdminOrigin } from "../middleware/requireAdminOrigin.js";
 import { requireStaff } from "../middleware/requireStaff.js";
@@ -51,6 +53,7 @@ import {
   staffConsultationListQuerySchema,
   staffConsultationParamsSchema,
 } from "../validators/staffConsultations.validator.js";
+import { leadParamsSchema, leadStatusSchema, staffLeadListQuerySchema } from "../validators/leads.validator.js";
 import {
   attachmentParamsSchema,
   attachmentQuerySchema,
@@ -113,3 +116,13 @@ messages.post("/:threadId/close", threadId, postCloseThread);
 messages.post("/:threadId/reopen", threadId, postReopenThread);
 
 adminRouter.use("/messages", messages);
+
+const leads = Router();
+const leadId = validateParams(leadParamsSchema);
+
+leads.use(requireStaff(...LEAD_STAFF_ROLES));
+leads.get("/", validateQuery(staffLeadListQuerySchema), getLeadList);
+leads.get("/:leadId", leadId, getLead);
+leads.post("/:leadId/status", leadId, validateBody(leadStatusSchema), postLeadStatus);
+
+adminRouter.use("/leads", leads);

@@ -321,6 +321,7 @@ model StaffUser {
   sentMessages          Message[]
   routeDecisions        RouteChangeRequest[]
   sessions              StaffSession[]
+  leadActivity          LeadActivity[]
 
   @@index([role, active])
   @@schema("identity")
