@@ -277,7 +277,7 @@ model PasswordResetToken {
 /// HELIXA staff: clinicians, practitioners, operations, support (admin console).
 model StaffUser {
   id               String    @id @default(uuid(7)) @db.Uuid
-  email            String    @unique /// stored lower-cased and trimmed
+  email            String?   @unique /// stored lower-cased and trimmed; optional for practitioners who never sign in
   fullName         String
   role             StaffRole
   title            String? /// guest-facing, e.g. "Medical Doctor", "Vaidya"

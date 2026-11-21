@@ -18,9 +18,17 @@ const optionalText = (max) =>
     .optional()
     .transform((value) => (value ? value : null));
 
+const optionalEmail = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .nullable()
+  .transform((value) => (value ? value : null))
+  .pipe(z.email().max(254).nullable());
+
 const profile = {
   fullName: z.string().trim().min(2).max(120),
-  email: z.string().trim().toLowerCase().pipe(z.email()),
+  email: optionalEmail,
   role: z.enum(PRACTITIONER_ROLES),
   title: z.string().trim().min(2).max(80),
   bio: optionalText(1200),
@@ -41,6 +49,7 @@ export const practitionerListQuerySchema = z.object({
 
 export const createPractitionerSchema = z.object({
   ...profile,
+  email: optionalEmail.default(null),
   specialties: tags.default([]),
   languages: tags.default([]),
   timezone: profile.timezone.default("Europe/London"),

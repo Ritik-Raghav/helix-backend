@@ -84,8 +84,13 @@ export async function getPractitioner(practitionerId) {
 
 const emailTaken = () => new AppError(409, "EMAIL_TAKEN", "Another staff member already uses this email.", { field: "email" });
 
+const emailNeededToSignIn = () =>
+  new AppError(400, "EMAIL_REQUIRED", "This person signs in to the console with this email, so it can't be removed.", { field: "email" });
+
+const emailInUse = async (email) => Boolean(email && (await prisma.staffUser.findUnique({ where: { email }, select: { id: true } })));
+
 export async function createPractitioner(staff, body, context) {
-  if (await prisma.staffUser.findUnique({ where: { email: body.email }, select: { id: true } })) throw emailTaken();
+  if (await emailInUse(body.email)) throw emailTaken();
   const created = await prisma.$transaction(async (tx) => {
     const practitioner = await tx.staffUser.create({ data: { ...body, mfaRequired: true } });
     await audit(tx, staff, "practitioner.created", practitioner.id, context);
@@ -96,10 +101,8 @@ export async function createPractitioner(staff, body, context) {
 
 export async function updatePractitioner(staff, practitionerId, body, context) {
   const current = await getPractitioner(practitionerId);
-  if (body.email && body.email !== current.email) {
-    const other = await prisma.staffUser.findUnique({ where: { email: body.email }, select: { id: true } });
-    if (other) throw emailTaken();
-  }
+  if (body.email === null && current.email && current.passwordHash) throw emailNeededToSignIn();
+  if (body.email && body.email !== current.email && (await emailInUse(body.email))) throw emailTaken();
   if (body.role && body.role !== current.role && current._count.consultations > 0) {
     throw new AppError(
       409,
