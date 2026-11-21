@@ -1,6 +1,7 @@
 import {
   ACTIVE_CONSULTATION_STATUSES,
   CONSULTATION_RULES,
+  PRACTITIONER_CHOICES,
   PROGRAMME_TYPES,
   PROGRAMMES,
 } from "../config/consultations.js";
@@ -12,6 +13,7 @@ import { joinConsultationVideo } from "./consultationVideo.service.js";
 import {
   bookingWindow,
   buildSlots,
+  candidateFilter,
   consultationEnd,
   groupByLocalDate,
   loadPractitioners,
@@ -121,25 +123,52 @@ function parseStart(startsAt, now = new Date()) {
   return start;
 }
 
-async function preferredPractitioner(tx, programme) {
-  if (programme.responsibleStaffId) return programme.responsibleStaffId;
-  const previous = await tx.consultation.findFirst({
-    where: { programmeId: programme.id, practitionerId: { not: null }, status: "COMPLETED" },
+async function lastSeenPractitionerId(db, programmeId) {
+  const previous = await db.consultation.findFirst({
+    where: { programmeId, practitionerId: { not: null }, status: "COMPLETED" },
     orderBy: { appointment: { startsAt: "desc" } },
     select: { practitionerId: true },
   });
   return previous?.practitionerId ?? null;
 }
 
-async function claimPractitioner(tx, role, start, { excludeConsultationId, preferredId }) {
+const practitionerUnavailable = () =>
+  new AppError(
+    422,
+    "PRACTITIONER_UNAVAILABLE",
+    "That practitioner isn't taking bookings at the moment. Please choose another.",
+    { field: "practitioner" },
+  );
+
+async function resolveChoice(db, role, choice, { programmeId, preferredId }) {
+  if (choice === PRACTITIONER_CHOICES.auto) return { preferredId };
+  if (choice === PRACTITIONER_CHOICES.another) {
+    const previousId = await lastSeenPractitionerId(db, programmeId);
+    if (!previousId) return { preferredId };
+    return { excludeId: previousId, preferredId: preferredId === previousId ? null : preferredId };
+  }
+  const chosen = await db.staffUser.findFirst({
+    where: { id: choice, role, active: true, publicProfile: true },
+    select: { id: true },
+  });
+  if (!chosen) throw practitionerUnavailable();
+  return { onlyId: chosen.id, preferredId: chosen.id };
+}
+
+async function claimPractitioner(tx, role, start, { excludeConsultationId, preferredId, ...candidates }) {
   const staff = await tx.staffUser.findMany({
-    where: { role, active: true, publicProfile: true },
+    where: { role, active: true, publicProfile: true, ...candidateFilter(candidates) },
     select: { id: true },
     orderBy: { id: "asc" },
   });
   for (const { id } of staff) await lock(tx, `consultation-practitioner:${id}`);
 
-  const practitioners = await loadPractitioners(tx, role, { from: start, to: start }, { excludeConsultationId });
+  const practitioners = await loadPractitioners(
+    tx,
+    role,
+    { from: start, to: start },
+    { excludeConsultationId, ...candidates },
+  );
   const window = { from: start, to: start };
   const free = buildSlots(practitioners, window).get(start.toISOString());
   if (!free?.size) {
@@ -232,6 +261,8 @@ export async function getConsultationsHub(guest) {
   const tracks = PROGRAMME_TYPES.map((type) => ({
     programme: type,
     active: ofProgramme(type).find((consultation) => ACTIVE_CONSULTATION_STATUSES.includes(consultation.status)) ?? null,
+    previous:
+      ofProgramme(type).find((consultation) => consultation.status === "COMPLETED" && consultation.practitioner) ?? null,
     initialCompleted: ofProgramme(type).some(
       (consultation) => consultation.kind === "INITIAL" && consultation.status === "COMPLETED",
     ),
@@ -244,29 +275,41 @@ export async function getConsultationsHub(guest) {
   };
 }
 
-export async function listAvailableSlots(guest, { programme, timezone, consultationId }) {
-  let programmeType = programme;
+async function slotsScope(guest, { programme, consultationId }) {
   if (consultationId) {
     const consultation = await findOwned(guest, consultationId);
     assertChangeable(consultation);
-    programmeType = consultation.programme.type;
+    return { programmeType: consultation.programme.type, programmeId: consultation.programmeId };
   }
-  if (!programmeType) throw new AppError(400, "VALIDATION_ERROR", "Choose a programme.", { field: "programme" });
+  if (!programme) throw new AppError(400, "VALIDATION_ERROR", "Choose a programme.", { field: "programme" });
+  const programmeRow = await findProgramme(guest.id, programme);
+  return { programmeType: programme, programmeId: programmeRow.id };
+}
+
+export async function listAvailableSlots(guest, { programme, timezone, consultationId, practitioner }) {
+  const { programmeType, programmeId } = await slotsScope(guest, { programme, consultationId });
+  const role = PROGRAMMES[programmeType].role;
+  const { onlyId, excludeId } = await resolveChoice(prisma, role, practitioner, { programmeId });
 
   const window = bookingWindow();
-  const practitioners = await loadPractitioners(prisma, PROGRAMMES[programmeType].role, window, {
+  const practitioners = await loadPractitioners(prisma, role, window, {
     excludeConsultationId: consultationId,
+    onlyId,
+    excludeId,
   });
   const timeZone = timezone ?? guest.timezone;
   return {
     programme: programmeType,
+    practitioner,
     timezone: timeZone,
     durationMinutes: CONSULTATION_RULES.durationMinutes,
     days: groupByLocalDate(buildSlots(practitioners, window), timeZone),
   };
 }
 
-export async function bookConsultation(guest, { programme, startsAt, purpose }, context) {
+const choiceKind = (choice) => (Object.values(PRACTITIONER_CHOICES).includes(choice) ? choice : "chosen");
+
+export async function bookConsultation(guest, { programme, startsAt, purpose, practitioner }, context) {
   const config = PROGRAMMES[programme];
   const start = parseStart(startsAt);
   const programmeRow = await findProgramme(guest.id, programme);
@@ -293,9 +336,13 @@ export async function bookConsultation(guest, { programme, startsAt, purpose }, 
         );
       }
 
-      const practitionerId = await claimPractitioner(tx, config.role, start, {
-        preferredId: await preferredPractitioner(tx, programmeRow),
-      });
+      const preferredId = programmeRow.responsibleStaffId ?? (await lastSeenPractitionerId(tx, programmeRow.id));
+      const practitionerId = await claimPractitioner(
+        tx,
+        config.role,
+        start,
+        await resolveChoice(tx, config.role, practitioner, { programmeId: programmeRow.id, preferredId }),
+      );
 
       const created = await tx.consultation.create({
         data: {
@@ -321,7 +368,10 @@ export async function bookConsultation(guest, { programme, startsAt, purpose }, 
         },
         include: consultationInclude,
       });
-      await audit(tx, guest, "consultation.booked", created.id, context, { startsAt: start.toISOString() });
+      await audit(tx, guest, "consultation.booked", created.id, context, {
+        startsAt: start.toISOString(),
+        practitionerChoice: choiceKind(practitioner),
+      });
       return created;
     },
     { timeout: 15_000 },
@@ -335,7 +385,7 @@ export async function getConsultation(guest, consultationId) {
   return findOwned(guest, consultationId);
 }
 
-export async function rescheduleConsultation(guest, consultationId, { startsAt }, context) {
+export async function rescheduleConsultation(guest, consultationId, { startsAt, practitioner }, context) {
   const current = await findOwned(guest, consultationId);
   assertChangeable(current);
   if (current.rescheduleCount >= CONSULTATION_RULES.maxReschedules) {
@@ -346,17 +396,20 @@ export async function rescheduleConsultation(guest, consultationId, { startsAt }
     );
   }
   const start = parseStart(startsAt);
-  if (start.getTime() === current.appointment.startsAt.getTime()) {
-    throw new AppError(422, "SAME_TIME", "Please choose a different time.", { field: "startsAt" });
-  }
+  const sameTime = start.getTime() === current.appointment.startsAt.getTime();
 
   const consultation = await prisma.$transaction(
     async (tx) => {
       await lock(tx, `consultation-guest:${guest.id}`);
-      const practitionerId = await claimPractitioner(tx, PROGRAMMES[current.programme.type].role, start, {
-        excludeConsultationId: current.id,
+      const role = PROGRAMMES[current.programme.type].role;
+      const choice = await resolveChoice(tx, role, practitioner, {
+        programmeId: current.programmeId,
         preferredId: current.practitionerId,
       });
+      const practitionerId = await claimPractitioner(tx, role, start, { excludeConsultationId: current.id, ...choice });
+      if (sameTime && practitionerId === current.practitionerId) {
+        throw new AppError(422, "SAME_TIME", "Please choose a different time.", { field: "startsAt" });
+      }
       const { count } = await tx.consultation.updateMany({
         where: { id: current.id, status: "BOOKED", rescheduleCount: current.rescheduleCount },
         data: { practitionerId, rescheduleCount: { increment: 1 } },
@@ -369,6 +422,8 @@ export async function rescheduleConsultation(guest, consultationId, { startsAt }
       await audit(tx, guest, "consultation.rescheduled", current.id, context, {
         from: current.appointment.startsAt.toISOString(),
         to: start.toISOString(),
+        practitionerChoice: choiceKind(practitioner),
+        practitionerChanged: practitionerId !== current.practitionerId,
       });
       return tx.consultation.findUniqueOrThrow({ where: { id: current.id }, include: consultationInclude });
     },

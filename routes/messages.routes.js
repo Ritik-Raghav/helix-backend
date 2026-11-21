@@ -3,8 +3,10 @@ import {
   deleteAttachment,
   getAttachment,
   getInbox,
+  getSharedAttachmentFile,
   getThread,
   postAttachment,
+  postAttachmentLink,
   postMessage,
   postThread,
 } from "../controllers/messages.controller.js";
@@ -17,21 +19,30 @@ import {
   attachmentParamsSchema,
   attachmentQuerySchema,
   sendMessageSchema,
+  sharedAttachmentQuerySchema,
   startThreadSchema,
   threadParamsSchema,
 } from "../validators/messages.validator.js";
 
 export const messagesRouter = Router();
 
-messagesRouter.use(requireAuth, requireRegistered);
-
 const byThread = validateParams(threadParamsSchema);
 const byAttachment = validateParams(attachmentParamsSchema);
+
+messagesRouter.get(
+  "/attachments/:documentId/shared",
+  byAttachment,
+  validateQuery(sharedAttachmentQuerySchema),
+  getSharedAttachmentFile,
+);
+
+messagesRouter.use(requireAuth, requireRegistered);
 
 messagesRouter.get("/", getInbox);
 messagesRouter.post("/", messageSendLimiter, validateBody(startThreadSchema), postThread);
 messagesRouter.post("/attachments", messageUploadLimiter, uploadSingleFile, postAttachment);
 messagesRouter.get("/attachments/:documentId", byAttachment, validateQuery(attachmentQuerySchema), getAttachment);
 messagesRouter.delete("/attachments/:documentId", byAttachment, deleteAttachment);
+messagesRouter.post("/attachments/:documentId/link", byAttachment, postAttachmentLink);
 messagesRouter.get("/:threadId", byThread, getThread);
 messagesRouter.post("/:threadId/messages", byThread, messageSendLimiter, validateBody(sendMessageSchema), postMessage);

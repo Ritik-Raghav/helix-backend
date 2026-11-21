@@ -3,6 +3,7 @@ import { sha256 } from "../lib/crypto.js";
 import { AppError } from "../lib/errors.js";
 import { detectMimeType } from "../lib/fileType.js";
 import prisma from "../lib/prisma.js";
+import { createSignedToken, readSignedToken } from "../lib/signedToken.js";
 import { deleteObject, getObject, putObject } from "../lib/storage.js";
 
 const KIND = "MESSAGE_ATTACHMENT";
@@ -102,6 +103,32 @@ export async function getGuestAttachment(guest, documentId, { download, ...conte
   const document = await prisma.document.findFirst({ where: { id: documentId, guestId: guest.id, kind: KIND } });
   if (!document) throw notFound();
   return readAttachment(document, { type: "GUEST", id: guest.id }, download, context);
+}
+
+const ATTACHMENT_LINK = "message-attachment";
+const ATTACHMENT_LINK_MINUTES = 5;
+
+export async function createAttachmentLink(guest, documentId) {
+  const document = await prisma.document.findFirst({
+    where: { id: documentId, guestId: guest.id, kind: KIND },
+    select: { id: true },
+  });
+  if (!document) throw notFound();
+  const token = createSignedToken(ATTACHMENT_LINK, { sub: guest.id, did: document.id }, ATTACHMENT_LINK_MINUTES);
+  return {
+    path: `/messages/attachments/${document.id}/shared?token=${encodeURIComponent(token)}`,
+    expiresAt: new Date(Date.now() + ATTACHMENT_LINK_MINUTES * 60 * 1000).toISOString(),
+  };
+}
+
+export async function getSharedAttachment(token, documentId, context) {
+  const data = readSignedToken(ATTACHMENT_LINK, token);
+  const expired = () =>
+    new AppError(410, "LINK_EXPIRED", "This link has expired. Please open the file again in the HELIXA app.");
+  if (!data || data.did !== documentId) throw expired();
+  const guest = await prisma.guest.findUnique({ where: { id: data.sub } });
+  if (!guest || guest.deletedAt) throw expired();
+  return getGuestAttachment(guest, documentId, { download: false, ...context });
 }
 
 export async function getStaffAttachment(staff, topics, documentId, { download, ...context }) {

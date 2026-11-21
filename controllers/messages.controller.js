@@ -1,4 +1,10 @@
-import { getGuestAttachment, removePendingAttachment, uploadMessageAttachment } from "../services/messageAttachment.service.js";
+import {
+  createAttachmentLink,
+  getGuestAttachment,
+  getSharedAttachment,
+  removePendingAttachment,
+  uploadMessageAttachment,
+} from "../services/messageAttachment.service.js";
 import { listThreads, openThread, sendGuestMessage, startThread } from "../services/messages.service.js";
 import { toAttachment, toGuestMessage, toGuestThread, toThreadSummary, toTopic } from "../utils/messages.mapper.js";
 
@@ -36,6 +42,15 @@ export async function postAttachment(req, res) {
 export async function deleteAttachment(req, res) {
   await removePendingAttachment(req.guest, req.params.documentId);
   res.status(204).end();
+}
+
+export async function postAttachmentLink(req, res) {
+  res.status(201).json(await createAttachmentLink(req.guest, req.params.documentId));
+}
+
+export async function getSharedAttachmentFile(req, res) {
+  res.setHeader("Referrer-Policy", "no-referrer");
+  sendAttachment(res, await getSharedAttachment(req.query.token, req.params.documentId, context(req)), false);
 }
 
 export function sendAttachment(res, { document, bytes }, download) {

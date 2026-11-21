@@ -57,11 +57,16 @@ export function buildSlots(practitioners, { from, to }) {
   return slots;
 }
 
-export async function loadPractitioners(db, role, { from, to }, { excludeConsultationId } = {}) {
+export const candidateFilter = ({ onlyId, excludeId } = {}) => {
+  if (onlyId) return { id: onlyId };
+  return excludeId ? { id: { not: excludeId } } : {};
+};
+
+export async function loadPractitioners(db, role, { from, to }, { excludeConsultationId, ...candidates } = {}) {
   const spanStart = new Date(from.getTime() - BLOCK_MS);
   const spanEnd = new Date(to.getTime() + BLOCK_MS);
   const staff = await db.staffUser.findMany({
-    where: { role, active: true, publicProfile: true, availability: { some: {} } },
+    where: { role, active: true, publicProfile: true, availability: { some: {} }, ...candidateFilter(candidates) },
     orderBy: { id: "asc" },
     select: {
       id: true,

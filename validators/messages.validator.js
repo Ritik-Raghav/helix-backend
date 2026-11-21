@@ -24,6 +24,10 @@ export const attachmentQuerySchema = z.object({
   download: z.enum(["1"]).optional(),
 });
 
+export const sharedAttachmentQuerySchema = z.object({
+  token: z.string().min(20).max(1000),
+});
+
 export const sendMessageSchema = z.object({
   body,
   attachmentIds,

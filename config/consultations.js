@@ -10,6 +10,8 @@ export const CONSULTATION_RULES = Object.freeze({
   practitionerNoShowAfterMinutes: 15,
 });
 
+export const PRACTITIONER_CHOICES = Object.freeze({ auto: "auto", another: "another" });
+
 export const ACTIVE_CONSULTATION_STATUSES = Object.freeze(["BOOKED", "WAITING_ROOM", "IN_PROGRESS", "PRACTITIONER_DELAYED"]);
 
 export const PROGRAMMES = Object.freeze({

@@ -10,6 +10,11 @@ const missedBy = (consultation) => {
   return consultation.guestJoinedAt && !consultation.practitionerJoinedAt ? "practitioner" : "guest";
 };
 
+const toPractitionerSummary = (practitioner) =>
+  practitioner
+    ? { id: practitioner.id, name: practitioner.fullName, title: practitioner.title, photoUrl: publicPhotoPath(practitioner) }
+    : null;
+
 export function toConsultationSummary(consultation, now = new Date()) {
   const { appointment, programme, practitioner } = consultation;
   const config = PROGRAMMES[programme.type];
@@ -29,9 +34,7 @@ export function toConsultationSummary(consultation, now = new Date()) {
     startsAt: appointment.startsAt.toISOString(),
     endsAt: appointment.endsAt.toISOString(),
     durationMinutes: Math.round((appointment.endsAt - appointment.startsAt) / 60_000),
-    practitioner: practitioner
-      ? { id: practitioner.id, name: practitioner.fullName, title: practitioner.title, photoUrl: publicPhotoPath(practitioner) }
-      : null,
+    practitioner: toPractitionerSummary(practitioner),
     join: {
       opensAt: opensAt.toISOString(),
       closesAt: appointment.endsAt.toISOString(),
@@ -75,6 +78,13 @@ export function toConsultationsHub({ tracks, history, routeConfirmationDue }, no
       practitionerType: PROGRAMMES[track.programme].practitionerType,
       initialCompleted: track.initialCompleted,
       active: track.active ? toConsultationSummary(track.active, now) : null,
+      previous: track.previous
+        ? {
+            consultationId: track.previous.id,
+            startsAt: track.previous.appointment.startsAt.toISOString(),
+            practitioner: toPractitionerSummary(track.previous.practitioner),
+          }
+        : null,
     })),
     history: history.map((consultation) => toConsultationSummary(consultation, now)),
     routeConfirmationDue,
