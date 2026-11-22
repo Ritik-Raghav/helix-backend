@@ -69,6 +69,7 @@ const schema = z.object({
   EMAIL_VERIFICATION: z.enum(["off", "on"]).default("off"),
   HURDLE_WEBHOOK_SECRET: z.string().min(32, "must be at least 32 characters (openssl rand -hex 32)").optional(),
   PAYPAL_ENV: z.enum(["sandbox", "live"]).default("sandbox"),
+  PAYPAL_SANDBOX_IN_PRODUCTION: booleanFlag,
   PAYPAL_CLIENT_ID: optional(z.string().trim().min(1)),
   PAYPAL_CLIENT_SECRET: optional(z.string().trim().min(1)),
   PAYPAL_WEBHOOK_ID: optional(z.string().trim().min(1)),
@@ -110,10 +111,19 @@ const parsed = schema
     path: ["PAYPAL_CLIENT_SECRET"],
     message: "set both PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET, or neither (checkout then places orders without payment)",
   })
-  .refine((config) => !(config.NODE_ENV === "production" && config.PAYPAL_CLIENT_ID && config.PAYPAL_ENV !== "live"), {
-    path: ["PAYPAL_ENV"],
-    message: "must be live in production (sandbox takes no real money)",
-  })
+  .refine(
+    (config) =>
+      !(
+        config.NODE_ENV === "production" &&
+        config.PAYPAL_CLIENT_ID &&
+        config.PAYPAL_ENV !== "live" &&
+        !config.PAYPAL_SANDBOX_IN_PRODUCTION
+      ),
+    {
+      path: ["PAYPAL_ENV"],
+      message: "must be live in production (sandbox takes no real money); set PAYPAL_SANDBOX_IN_PRODUCTION=true to test with sandbox",
+    },
+  )
   .refine((config) => Boolean(config.AWS_ACCESS_KEY_ID) === Boolean(config.AWS_SECRET_ACCESS_KEY), {
     path: ["AWS_SECRET_ACCESS_KEY"],
     message: "set both AWS_ACCESS_KEY_ID and AWS_SECRET_ACCESS_KEY, or neither (to use the EC2 instance role)",
@@ -129,3 +139,7 @@ export const env = Object.freeze({
   ...parsed.data,
   isProduction: parsed.data.NODE_ENV === "production",
 });
+
+if (env.isProduction && env.PAYPAL_CLIENT_ID && env.PAYPAL_ENV === "sandbox") {
+  console.warn("PayPal is in SANDBOX mode: payments are tests and no real money is taken.");
+}

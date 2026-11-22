@@ -82,7 +82,8 @@ async function seedProviders() {
 }
 
 async function seedBillingProducts() {
-  if (TEST_PRICES && process.env.NODE_ENV === "production") {
+  const sandboxTesting = process.env.PAYPAL_ENV !== "live" && process.env.PAYPAL_SANDBOX_IN_PRODUCTION === "true";
+  if (TEST_PRICES && process.env.NODE_ENV === "production" && !sandboxTesting) {
     console.warn("Billing products: skipped (test prices; set the real prices and TEST_PRICES = false first)");
     return;
   }
