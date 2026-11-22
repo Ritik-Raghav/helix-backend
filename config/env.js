@@ -68,6 +68,10 @@ const schema = z.object({
   SES_CONFIGURATION_SET: optional(z.string().trim().min(1)),
   EMAIL_VERIFICATION: z.enum(["off", "on"]).default("off"),
   HURDLE_WEBHOOK_SECRET: z.string().min(32, "must be at least 32 characters (openssl rand -hex 32)").optional(),
+  PAYPAL_ENV: z.enum(["sandbox", "live"]).default("sandbox"),
+  PAYPAL_CLIENT_ID: optional(z.string().trim().min(1)),
+  PAYPAL_CLIENT_SECRET: optional(z.string().trim().min(1)),
+  PAYPAL_WEBHOOK_ID: optional(z.string().trim().min(1)),
 });
 
 const parsed = schema
@@ -101,6 +105,14 @@ const parsed = schema
   .refine((config) => config.STORAGE_DRIVER !== "s3" || config.S3_BUCKET, {
     path: ["S3_BUCKET"],
     message: "is required for S3 storage (the default when NODE_ENV=production; set STORAGE_DRIVER=disk to keep files on this machine)",
+  })
+  .refine((config) => Boolean(config.PAYPAL_CLIENT_ID) === Boolean(config.PAYPAL_CLIENT_SECRET), {
+    path: ["PAYPAL_CLIENT_SECRET"],
+    message: "set both PAYPAL_CLIENT_ID and PAYPAL_CLIENT_SECRET, or neither (checkout then places orders without payment)",
+  })
+  .refine((config) => !(config.NODE_ENV === "production" && config.PAYPAL_CLIENT_ID && config.PAYPAL_ENV !== "live"), {
+    path: ["PAYPAL_ENV"],
+    message: "must be live in production (sandbox takes no real money)",
   })
   .refine((config) => Boolean(config.AWS_ACCESS_KEY_ID) === Boolean(config.AWS_SECRET_ACCESS_KEY), {
     path: ["AWS_SECRET_ACCESS_KEY"],

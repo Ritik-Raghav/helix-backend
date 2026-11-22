@@ -1,9 +1,11 @@
 import { env } from "../config/env.js";
 import { AppError } from "../lib/errors.js";
 import { createOrder } from "../lib/hurdle.js";
+import { paypalEnabled } from "../lib/paypal.js";
 import prisma from "../lib/prisma.js";
 import { findBloodTestOrder } from "./bloodTest.service.js";
 import { progressAfterCompleting } from "./onboarding.service.js";
+import { findPaidSubscription } from "./billing.service.js";
 import { findRingOrder } from "./ringOrder.service.js";
 
 export async function getCheckout(guestId, db = prisma) {
@@ -45,7 +47,7 @@ const markOrdered = (orderedAt, note) => ({
 
 const STEPS_BEFORE_CHECKOUT = ["ROUTE", "CONSENT", "ASSESSMENT"];
 
-export async function completeCheckout(guest, { ipAddress, userAgent }) {
+export async function assertCheckoutReady(guest) {
   if (!STEPS_BEFORE_CHECKOUT.every((step) => guest.onboardingCompleted.includes(step))) {
     throw new AppError(
       409,
@@ -59,6 +61,16 @@ export async function completeCheckout(guest, { ipAddress, userAgent }) {
   const missing = [!bloodTest && "blood test", !ring && "ring"].filter(Boolean);
   if (missing.length) {
     throw new AppError(409, "DIAGNOSTICS_INCOMPLETE", `Please complete your ${missing.join(" and ")} details first.`);
+  }
+  return { bloodTest, ring };
+}
+
+export async function completeCheckout(guest, { ipAddress, userAgent }) {
+  const { bloodTest, ring } = await assertCheckoutReady(guest);
+
+  const paid = paypalEnabled() ? await findPaidSubscription(guest) : null;
+  if (paypalEnabled() && !paid) {
+    throw new AppError(402, "PAYMENT_REQUIRED", "Please complete your payment to place your orders.");
   }
 
   const labOrder = bloodTest.status === "DRAFT" ? await createOrder(toHurdleOrder(guest, bloodTest), bloodTest.id) : null;
@@ -91,7 +103,7 @@ export async function completeCheckout(guest, { ipAddress, userAgent }) {
         ipAddress,
         userAgent,
         metadata: {
-          payment: "skipped",
+          payment: paid ? { provider: "PAYPAL", subscriptionId: paid.id } : "skipped",
           bloodTestOrderId: bloodTest.id,
           labOrderNumber: labOrder?.orderNumber ?? bloodTest.externalRef,
           labOrderStatus: labOrder?.status ?? null,

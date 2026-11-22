@@ -2,6 +2,7 @@ import "dotenv/config";
 import { PrismaClient } from "@prisma/client";
 import * as consentsV2_1 from "./seed/consents/v2.1.js";
 import * as consentsV2_2 from "./seed/consents/v2.2.js";
+import { billingProducts, TEST_PRICES } from "./seed/billingProducts.js";
 import { providers } from "./seed/providers.js";
 import * as questionnaireV0_1 from "./seed/questionnaire/v0.1.js";
 import * as questionnaireV0_2 from "./seed/questionnaire/v0.2.js";
@@ -80,10 +81,26 @@ async function seedProviders() {
   console.log(`Providers: up to date (${providers.length})`);
 }
 
+async function seedBillingProducts() {
+  if (TEST_PRICES && process.env.NODE_ENV === "production") {
+    console.warn("Billing products: skipped (test prices; set the real prices and TEST_PRICES = false first)");
+    return;
+  }
+  for (const product of billingProducts) {
+    const existing = await prisma.billingProduct.findUnique({ where: { code: product.code } });
+    if (!existing) {
+      await prisma.billingProduct.create({ data: product });
+      console.log(`  + billing product ${product.code}`);
+    }
+  }
+  console.log(`Billing products: up to date (${billingProducts.length})`);
+}
+
 try {
   await seedConsents();
   await seedQuestionnaireTemplates();
   await seedProviders();
+  await seedBillingProducts();
 } finally {
   await prisma.$disconnect();
 }

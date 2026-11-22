@@ -31,10 +31,22 @@ import {
   putAssignee,
 } from "../controllers/staffMessages.controller.js";
 import { getList as getLeadList, getOne as getLead, postStatus as postLeadStatus } from "../controllers/adminLeads.controller.js";
+import {
+  getOverview as getBillingOverview,
+  getPayment,
+  getPayments,
+  getSubscription,
+  getSubscriptions,
+  postCancel as postCancelSubscription,
+  postRefund,
+  postSync as postSyncSubscription,
+} from "../controllers/adminBilling.controller.js";
+import { BILLING_MANAGE_ROLES, BILLING_STAFF_ROLES } from "../config/billing.js";
 import { LEAD_STAFF_ROLES } from "../config/leads.js";
 import { STAFF_MESSAGE_ROLES } from "../config/messages.js";
 import { requireAdminOrigin } from "../middleware/requireAdminOrigin.js";
 import { requireStaff } from "../middleware/requireStaff.js";
+import { requireStaffRole } from "../middleware/requireStaffRole.js";
 import { staffSignInLimiter } from "../middleware/rateLimit.js";
 import { uploadSingleFile } from "../middleware/upload.js";
 import { validateBody, validateParams, validateQuery } from "../middleware/validate.js";
@@ -53,6 +65,13 @@ import {
   staffConsultationListQuerySchema,
   staffConsultationParamsSchema,
 } from "../validators/staffConsultations.validator.js";
+import {
+  paymentListQuerySchema,
+  paymentParamsSchema,
+  reasonSchema,
+  subscriptionListQuerySchema,
+  subscriptionParamsSchema,
+} from "../validators/adminBilling.validator.js";
 import { leadParamsSchema, leadStatusSchema, staffLeadListQuerySchema } from "../validators/leads.validator.js";
 import {
   attachmentParamsSchema,
@@ -126,3 +145,20 @@ leads.get("/:leadId", leadId, getLead);
 leads.post("/:leadId/status", leadId, validateBody(leadStatusSchema), postLeadStatus);
 
 adminRouter.use("/leads", leads);
+
+const billing = Router();
+const paymentId = validateParams(paymentParamsSchema);
+const subscriptionId = validateParams(subscriptionParamsSchema);
+const adminOnly = requireStaffRole(...BILLING_MANAGE_ROLES);
+
+billing.use(requireStaff(...BILLING_STAFF_ROLES));
+billing.get("/overview", getBillingOverview);
+billing.get("/payments", validateQuery(paymentListQuerySchema), getPayments);
+billing.get("/payments/:paymentId", paymentId, getPayment);
+billing.post("/payments/:paymentId/refund", paymentId, adminOnly, validateBody(reasonSchema), postRefund);
+billing.get("/subscriptions", validateQuery(subscriptionListQuerySchema), getSubscriptions);
+billing.get("/subscriptions/:subscriptionId", subscriptionId, getSubscription);
+billing.post("/subscriptions/:subscriptionId/cancel", subscriptionId, adminOnly, validateBody(reasonSchema), postCancelSubscription);
+billing.post("/subscriptions/:subscriptionId/sync", subscriptionId, postSyncSubscription);
+
+adminRouter.use("/billing", billing);

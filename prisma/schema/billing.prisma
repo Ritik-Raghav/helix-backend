@@ -1,7 +1,7 @@
 // =============================================================================
-// BILLING: package / membership, payments, invoices (Stripe)
+// BILLING: package / membership, payments, invoices (PayPal; Stripe ids kept for later)
 // Screens: G11, G12, G34, G35, G45 · Rules: R-COM-1..3, BR-06
-// Card data never touches HELIXA (hosted fields); only Stripe ids are stored.
+// Card data never touches HELIXA (PayPal's own checkout); only provider ids are stored.
 // =============================================================================
 
 enum ProductKind {
@@ -51,6 +51,13 @@ enum PaymentStatus {
   @@schema("billing")
 }
 
+enum PaymentProvider {
+  PAYPAL
+  STRIPE
+
+  @@schema("billing")
+}
+
 enum InvoiceStatus {
   DRAFT
   OPEN
@@ -63,18 +70,20 @@ enum InvoiceStatus {
 
 /// Sellable package or membership (prices per Q-04 / Q-05).
 model BillingProduct {
-  id            String          @id @default(uuid(7)) @db.Uuid
-  code          String          @unique /// e.g. "VOYAGE_2027", "MEMBERSHIP_MONTHLY"
-  kind          ProductKind
-  name          String /// e.g. "HELIXA Voyage Package"
-  description   String
-  priceMinor    Int
-  currency      String          @db.Char(3)
-  interval      BillingInterval
-  inclusions    String[] /// "Blood test", "Scan", "Monitoring ring"… (shown as Included)
-  stripePriceId String?
-  active        Boolean         @default(true)
-  createdAt     DateTime        @default(now())
+  id              String          @id @default(uuid(7)) @db.Uuid
+  code            String          @unique /// e.g. "VOYAGE_2027", "MEMBERSHIP_MONTHLY"
+  kind            ProductKind
+  name            String /// e.g. "HELIXA Voyage Package"
+  description     String
+  priceMinor      Int
+  currency        String          @db.Char(3)
+  interval        BillingInterval
+  inclusions      String[] /// "Blood test", "Scan", "Monitoring ring"… (shown as Included)
+  stripePriceId   String?
+  paypalProductId String? /// catalog product, created on first use (membership plans)
+  paypalPlanId    String?         @unique /// monthly billing plan at this price (MEMBERSHIP)
+  active          Boolean         @default(true)
+  createdAt       DateTime        @default(now())
 
   subscriptions Subscription[]
 
@@ -88,6 +97,8 @@ model Subscription {
   productId            String             @db.Uuid
   status               SubscriptionStatus @default(PENDING_PAYMENT)
   stripeSubscriptionId String?            @unique
+  provider             PaymentProvider?
+  paypalSubscriptionId String?            @unique /// "I-…", MEMBERSHIP only
   currentPeriodStart   DateTime?
   currentPeriodEnd     DateTime? /// "Renews 15 June"
   monitoringUntil      DateTime? /// Voyage: 12 months post-voyage
@@ -121,23 +132,26 @@ model PaymentMethod {
   @@schema("billing")
 }
 
-/// A charge. Confirmed only by the Stripe webhook, never the browser redirect.
+/// A charge. Confirmed by the server with the provider (capture / subscription lookup) or its webhook, never by the browser alone.
 model Payment {
-  id                    String         @id @default(uuid(7)) @db.Uuid
-  guestId               String         @db.Uuid
+  id                    String           @id @default(uuid(7)) @db.Uuid
+  guestId               String           @db.Uuid
   purpose               PaymentPurpose
-  status                PaymentStatus  @default(PENDING)
+  status                PaymentStatus    @default(PENDING)
   amountMinor           Int
-  taxMinor              Int            @default(0)
-  currency              String         @db.Char(3)
-  stripePaymentIntentId String?        @unique
+  taxMinor              Int              @default(0)
+  currency              String           @db.Char(3)
+  stripePaymentIntentId String?          @unique
+  provider              PaymentProvider?
+  paypalOrderId         String?          @unique /// checkout order (one-off package payment)
+  paypalCaptureId       String?          @unique /// capture id, or the sale id of a membership payment
   failureReason         String?
-  subscriptionId        String?        @db.Uuid
-  orderId               String?        @db.Uuid /// medication / formulation
-  invoiceId             String?        @db.Uuid
+  subscriptionId        String?          @db.Uuid
+  orderId               String?          @db.Uuid /// medication / formulation
+  invoiceId             String?          @db.Uuid
   paidAt                DateTime?
-  createdAt             DateTime       @default(now())
-  updatedAt             DateTime       @updatedAt
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
 
   guest        Guest         @relation(fields: [guestId], references: [id])
   subscription Subscription? @relation(fields: [subscriptionId], references: [id])

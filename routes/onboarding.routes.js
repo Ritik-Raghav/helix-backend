@@ -6,10 +6,20 @@ import {
   postAssessmentDocument,
   removeAssessmentDocument,
 } from "../controllers/assessment.controller.js";
-import { getCheckoutSummary, postCheckout } from "../controllers/checkout.controller.js";
+import {
+  getCheckoutSummary,
+  getPayPalOrderStatus,
+  getPayPalSubscriptionStatus,
+  postCheckout,
+  postPayPalCapture,
+  postPayPalOrder,
+  postPayPalSubscription,
+  postPayPalSubscriptionConfirm,
+} from "../controllers/checkout.controller.js";
 import { getConsentDocument, getConsents, postConsents } from "../controllers/consent.controller.js";
 import { getBloodTest, getRing, putBloodTest, putRing } from "../controllers/diagnostics.controller.js";
 import { getProgress, putRoute } from "../controllers/onboarding.controller.js";
+import { paymentCheckLimiter, paymentStartLimiter } from "../middleware/rateLimit.js";
 import { requireAuth } from "../middleware/requireAuth.js";
 import { uploadSingleFile } from "../middleware/upload.js";
 import { validateBody, validateParams, validateQuery } from "../middleware/validate.js";
@@ -21,6 +31,11 @@ import {
 import { consentDocumentQuerySchema, consentSubmissionSchema } from "../validators/consent.validator.js";
 import { bloodTestRequestSchema, ringOrderSchema } from "../validators/diagnostics.validator.js";
 import { routeSchema } from "../validators/onboarding.validator.js";
+import {
+  paypalOrderParamsSchema,
+  paypalStartSchema,
+  paypalSubscriptionParamsSchema,
+} from "../validators/payment.validator.js";
 
 export const onboardingRouter = Router();
 
@@ -50,3 +65,30 @@ onboardingRouter.put("/diagnostics/ring", validateBody(ringOrderSchema), putRing
 
 onboardingRouter.get("/checkout", getCheckoutSummary);
 onboardingRouter.post("/checkout", postCheckout);
+onboardingRouter.post("/checkout/paypal/order", paymentStartLimiter, validateBody(paypalStartSchema), postPayPalOrder);
+onboardingRouter.get(
+  "/checkout/paypal/order/:orderId",
+  paymentCheckLimiter,
+  validateParams(paypalOrderParamsSchema),
+  getPayPalOrderStatus,
+);
+onboardingRouter.post(
+  "/checkout/paypal/order/:orderId/capture",
+  paymentCheckLimiter,
+  validateParams(paypalOrderParamsSchema),
+  postPayPalCapture,
+);
+onboardingRouter.post("/checkout/paypal/subscription", paymentStartLimiter, validateBody(paypalStartSchema), postPayPalSubscription);
+onboardingRouter.get(
+  "/checkout/paypal/subscription/:subscriptionId",
+  paymentCheckLimiter,
+  validateParams(paypalSubscriptionParamsSchema),
+  getPayPalOrderStatus,
+  getPayPalSubscriptionStatus,
+);
+onboardingRouter.post(
+  "/checkout/paypal/subscription/:subscriptionId/confirm",
+  paymentCheckLimiter,
+  validateParams(paypalSubscriptionParamsSchema),
+  postPayPalSubscriptionConfirm,
+);

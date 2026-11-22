@@ -106,3 +106,23 @@ export const messageUploadLimiter = rateLimit({
   keyGenerator: (req) => `message-upload:${req.guest.id}`,
   message: { error: "You've attached a lot of files. Please wait a while before adding more.", code: "RATE_LIMITED" },
 });
+
+const tooManyPayments = { error: "Too many payment attempts. Please wait a few minutes and try again.", code: "RATE_LIMITED" };
+
+export const paymentStartLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: 20,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  keyGenerator: (req) => `payment-start:${req.guest.id}`,
+  message: tooManyPayments,
+});
+
+export const paymentCheckLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 400,
+  standardHeaders: "draft-8",
+  legacyHeaders: false,
+  keyGenerator: (req) => `payment-check:${req.guest.id}`,
+  message: tooManyPayments,
+});
