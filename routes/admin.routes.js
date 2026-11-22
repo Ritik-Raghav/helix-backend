@@ -41,6 +41,17 @@ import {
   postRefund,
   postSync as postSyncSubscription,
 } from "../controllers/adminBilling.controller.js";
+import {
+  getBloodTest,
+  getBloodTests,
+  getRing,
+  getRings,
+  patchRing,
+  postBloodTestSync,
+  postRingStatus,
+  postSizingKitSent,
+} from "../controllers/adminOrders.controller.js";
+import { ORDER_VIEW_ROLES, RING_MANAGE_ROLES } from "../config/adminOrders.js";
 import { BILLING_MANAGE_ROLES, BILLING_STAFF_ROLES } from "../config/billing.js";
 import { LEAD_STAFF_ROLES } from "../config/leads.js";
 import { STAFF_MESSAGE_ROLES } from "../config/messages.js";
@@ -72,6 +83,13 @@ import {
   subscriptionListQuerySchema,
   subscriptionParamsSchema,
 } from "../validators/adminBilling.validator.js";
+import {
+  bloodTestListQuerySchema,
+  orderParamsSchema,
+  ringListQuerySchema,
+  ringSizeSchema,
+  ringStatusSchema,
+} from "../validators/adminOrders.validator.js";
 import { leadParamsSchema, leadStatusSchema, staffLeadListQuerySchema } from "../validators/leads.validator.js";
 import {
   attachmentParamsSchema,
@@ -162,3 +180,19 @@ billing.post("/subscriptions/:subscriptionId/cancel", subscriptionId, adminOnly,
 billing.post("/subscriptions/:subscriptionId/sync", subscriptionId, postSyncSubscription);
 
 adminRouter.use("/billing", billing);
+
+const orders = Router();
+const orderId = validateParams(orderParamsSchema);
+const ringManagers = requireStaffRole(...RING_MANAGE_ROLES);
+
+orders.use(requireStaff(...ORDER_VIEW_ROLES));
+orders.get("/blood-tests", validateQuery(bloodTestListQuerySchema), getBloodTests);
+orders.get("/blood-tests/:orderId", orderId, getBloodTest);
+orders.post("/blood-tests/:orderId/sync", orderId, postBloodTestSync);
+orders.get("/rings", validateQuery(ringListQuerySchema), getRings);
+orders.get("/rings/:orderId", orderId, getRing);
+orders.patch("/rings/:orderId", orderId, ringManagers, validateBody(ringSizeSchema), patchRing);
+orders.post("/rings/:orderId/status", orderId, ringManagers, validateBody(ringStatusSchema), postRingStatus);
+orders.post("/rings/:orderId/sizing-kit-sent", orderId, ringManagers, postSizingKitSent);
+
+adminRouter.use("/orders", orders);

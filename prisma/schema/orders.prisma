@@ -123,17 +123,20 @@ model Order {
 
 /// Append-only status timeline (G16–G19 timelines, audit).
 model OrderStatusEvent {
-  id         String       @id @default(uuid(7)) @db.Uuid
-  orderId    String       @db.Uuid
-  fromStatus OrderStatus?
-  toStatus   OrderStatus
-  source     ActorType
-  note       String?
-  occurredAt DateTime     @default(now())
+  id          String       @id @default(uuid(7)) @db.Uuid
+  orderId     String       @db.Uuid
+  fromStatus  OrderStatus?
+  toStatus    OrderStatus
+  source      ActorType
+  staffUserId String?      @db.Uuid /// who made the change, when source is STAFF
+  note        String?
+  occurredAt  DateTime     @default(now())
 
-  order Order @relation(fields: [orderId], references: [id])
+  order     Order      @relation(fields: [orderId], references: [id])
+  staffUser StaffUser? @relation(fields: [staffUserId], references: [id], onDelete: SetNull)
 
   @@index([orderId, occurredAt])
+  @@index([staffUserId])
   @@schema("care")
 }
 
@@ -172,11 +175,12 @@ model ScanDetails {
 
 /// G09 / G19: ring size and sizing-kit choice. Size can change until dispatched.
 model RingOrderDetails {
-  orderId            String  @id @db.Uuid
+  orderId            String    @id @db.Uuid
   size               Int? /// 6–13 (vendor list, Q-13); null while a sizing kit is pending
-  sizingKitRequested Boolean @default(false)
+  sizingKitRequested Boolean   @default(false)
+  sizingKitSentAt    DateTime? /// staff posted the sizing kit
   vendor             String /// e.g. "OURA"
-  replacesOrderId    String? @db.Uuid /// replacement ring
+  replacesOrderId    String?   @db.Uuid /// replacement ring
 
   order Order @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
